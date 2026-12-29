@@ -46,6 +46,19 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y zip unzip
       - name: Refresh unavailable locked crate versions
         run: cargo update
+      - name: Configure stable Android signing key
+        env:
+          RUVOAI_KEYSTORE_BASE64: ${{ secrets.RUVOAI_KEYSTORE_BASE64 }}
+          RUVOAI_KEYSTORE_PASS: ${{ secrets.RUVOAI_KEYSTORE_PASS }}
+        run: |
+          if [ -n "${RUVOAI_KEYSTORE_BASE64}" ] && [ -n "${RUVOAI_KEYSTORE_PASS}" ]; then
+            echo "${RUVOAI_KEYSTORE_BASE64}" | base64 --decode > "$RUNNER_TEMP/ruvoai-release.jks"
+            echo "KEYSTORE=$RUNNER_TEMP/ruvoai-release.jks" >> "$GITHUB_ENV"
+            echo "KEYSTORE_PASS=${RUVOAI_KEYSTORE_PASS}" >> "$GITHUB_ENV"
+            echo "Using the configured persistent RuVoai signing key."
+          else
+            echo "::warning::No persistent signing key configured. This APK can be installed fresh, but Android may reject it as an update to an APK signed by another key."
+          fi
       - name: Build and sign APK
         run: bash android/build.sh
       - name: Verify APK metadata
