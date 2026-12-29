@@ -81,7 +81,99 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
                 "closed_manifold": !edges.is_empty() && non_manifold == 0 && isolated == 0
             }).to_string()))
         }
+        "scene_stats" => {
+            let scene = ed.scene.resting();
+            let objects = &scene.objects;
+            let mesh_objects: Vec<_> = objects.iter().filter(|o| o.lamp.is_none() && o.fx.is_none() && o.bone.is_none()).collect();
+            let vertices: usize = mesh_objects.iter().map(|o| o.mesh.pos.len()).sum();
+            let faces: usize = mesh_objects.iter().map(|o| o.mesh.faces.len()).sum();
+            let triangles: usize = mesh_objects.iter().map(|o| o.mesh.tri_count()).sum();
+            let selected = objects.iter().filter(|o| ed.sel.contains(&o.id)).count();
+            let modifiers: usize = objects.iter().map(|o| o.mods.len()).sum();
+            Ok(Out::Text(json!({
+                "objects": objects.len(), "selected": selected,
+                "visible": objects.iter().filter(|o| o.visible).count(),
+                "hidden": objects.iter().filter(|o| !o.visible).count(),
+                "mesh_objects": mesh_objects.len(), "vertices": vertices, "faces": faces, "triangles": triangles,
+                "modifiers": modifiers, "lights": objects.iter().filter(|o| o.lamp.is_some()).count(),
+                "effects": objects.iter().filter(|o| o.fx.is_some()).count(),
+                "animated_objects": objects.iter().filter(|o| !o.keys.is_empty()).count(),
+                "sounds": scene.sounds.len(), "references": scene.refs.len(),
+                "animation_seconds": scene.clip.length as f32 / crate::anim::FPS
+            }).to_string()))
+        }
+        "selected_objects" => {
+            let scene: Value = serde_json::from_str(&describe(ed)).map_err(|e| e.to_string())?;
+            let objects = scene["objects"].as_array().ok_or("Scene object list is unavailable")?;
+            let found: Vec<Value> = objects.iter().filter(|o| o["selected"] == true).cloned().collect();
+            Ok(Out::Text(json!({ "selected_count": found.len(), "objects": found }).to_string()))
+        }
+        "object_bounds" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            if o.mesh.pos.is_empty() { return Err("That object has no mesh bounds".into()); }
+            let (lo, hi) = o.mesh.bounds();
+            let mut world_lo = Vec3::splat(f32::INFINITY);
+            let mut world_hi = Vec3::splat(f32::NEG_INFINITY);
+            for x in [lo.x, hi.x] { for y in [lo.y, hi.y] { for z in [lo.z, hi.z] {
+                let p = o.pos + o.quat() * (Vec3::new(x, y, z) * o.scale);
+                world_lo = world_lo.min(p); world_hi = world_hi.max(p);
+            } } }
+            Ok(Out::Text(json!({
+                "name": o.name, "local_min": lo.to_array(), "local_max": hi.to_array(),
+                "world_min": world_lo.to_array(), "world_max": world_hi.to_array(),
+                "world_size": (world_hi - world_lo).to_array(), "world_center": ((world_hi + world_lo) * 0.5).to_array()
+            }).to_string()))
+        }
+        "inspect_materials" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            Ok(Out::Text(json!({ "object": o.name, "materials": serde_json::to_value(&o.mats).map_err(|e| e.to_string())? }).to_string()))
+        }
+        "inspect_modifiers" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            Ok(Out::Text(json!({ "object": o.name, "modifiers": serde_json::to_value(&o.mods).map_err(|e| e.to_string())? }).to_string()))
+        }
+        "inspect_animation" => {
+            let scene = ed.scene.resting();
+            let id = args["name"].as_str().map(str::to_string);
+            let objects: Vec<Value> = scene.objects.iter().filter(|o| id.as_ref().is_none_or(|n| o.name.eq_ignore_ascii_case(n)))
+                .filter(|o| !o.keys.is_empty()).map(|o| json!({
+                    "name": o.name, "key_count": o.keys.len(),
+                    "keys": o.keys.iter().map(|k| json!({"frame": k.f, "seconds": k.f as f32 / crate::anim::FPS, "position": k.pos.to_array(), "rotation": k.rot.to_array(), "scale": k.scale.to_array(), "ease": k.ease, "direction": k.dir})).collect::<Vec<_>>()
+                })).collect();
+            Ok(Out::Text(json!({ "clip_seconds": scene.clip.length as f32 / crate::anim::FPS, "looped": scene.clip.looped, "animated_objects": objects }).to_string()))
+        }
+        "inspect_lights" => {
+            let scene = ed.scene.resting();
+            let lights: Vec<Value> = scene.objects.iter().filter_map(|o| o.lamp.as_ref().map(|l| json!({
+                "name": o.name, "position": o.pos.to_array(), "rotation": o.rot.to_array(),
+                "kind": l.kind, "color": hex(l.color), "power": l.power, "range": l.range, "angle": l.angle, "visible": o.visible
+            }))).collect();
+            Ok(Out::Text(json!({ "count": lights.len(), "lights": lights, "environment": scene.sky }).to_string()))
+        }
+        "inspect_references" => {
+            let scene = ed.scene.resting();
+            Ok(Out::Text(json!({ "count": scene.refs.len(), "references": serde_json::to_value(&scene.refs).map_err(|e| e.to_string())? }).to_string()))
+        }
+        "inspect_sounds" => {
+            let scene = ed.scene.resting();
+            Ok(Out::Text(json!({ "count": scene.sounds.len(), "sounds": serde_json::to_value(&scene.sounds).map_err(|e| e.to_string())? }).to_string()))
+        }
+        "inspect_scene_health" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
         "get_scene" => Ok(Out::Text(describe(ed))),
+        "set_transform" => one(ed, json!({"op":"edit","object":args["name"],"position":args["position"],"rotation":args["rotation"],"size":args["size"]}), args, "Transform"),
+        "set_material" => one(ed, json!({"op":"edit","object":args["name"],"color":args["color"],"metallic":args["metallic"],"roughness":args["roughness"],"opacity":args["opacity"],"glow":args["glow"]}), args, "Material"),
+        "duplicate_object" => one(ed, json!({"op":"duplicate","object":args["name"],"position":args["position"]}), args, "Duplicate"),
+        "delete_object" => one(ed, json!({"op":"delete","object":args["name"]}), args, "Delete"),
+        "add_primitive" => one(ed, json!({"op":"add","shape":args["shape"],"name":args["name"],"position":args["position"],"size":args["size"],"rotation":args["rotation"],"color":args["color"],"segments":args["segments"],"rings":args["rings"]}), args, "Primitive"),
+        "add_modifier" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":args["modifier"],"settings":args["settings"]}), args, "Modifier"),
+        "sculpt_mesh" => one(ed, json!({"op":"sculpt","name":args["name"],"position":args["position"],"color":args["color"],"detail":args["detail"],"blend":args["blend"],"shapes":args["shapes"]}), args, "Sculpt"),
+        "texture_object" => one(ed, json!({"op":"texture","object":args["name"],"preset":args["preset"],"base":args["base"],"repeat":args["repeat"],"paint":args["paint"]}), args, "Texture"),
+        "boolean_objects" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["with"],"how":args["how"]}), args, "Boolean"),
+        "edit_faces" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":args["action"],"amount":args["amount"],"far_only":args["far_only"]}), args, "Face edit"),
+        "add_light" => one(ed, json!({"op":"light","name":args["name"],"position":args["position"],"rotation":args["rotation"],"light":args["light"],"color":args["color"],"brightness":args["brightness"],"range":args["range"],"angle":args["angle"]}), args, "Light"),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "screenshot" => {
             use std::f32::consts::{FRAC_PI_2 as Q, PI};
@@ -169,6 +261,11 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "see_reference" => see(ed, args),
         _ => Err(format!("This version of RuVoai doesn't know {tool}. Update the app.")),
     }
+}
+
+fn one(ed: &mut Editor, step: Value, args: &Value, label: &str) -> R<Out> {
+    let text = perform(ed, &[step], label)?;
+    glance(ed, args, text)
 }
 
 /// Takes over what a script made, as one step to undo, and shows it.
