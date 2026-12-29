@@ -94,7 +94,7 @@ fn work() -> bool {
 
 /// Draws a frame. Returns milliseconds until the next one is due, plus 1024 while a text field wants the keyboard, plus 2048 while an AI may go on building off the screen.
 fn frame() -> i32 {
-    with(|a| {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with(|a| {
         let s = a.scale;
         let rect = Rect::from_min_max(pos2(a.inset[0], a.inset[1]) / s, pos2(a.size[0] - a.inset[2], a.size[1] - a.inset[3]) / s);
         let mut raw = RawInput { screen_rect: Some(rect), time: Some(a.t0.elapsed().as_secs_f64()), max_texture_side: Some(a.painter.max_texture_side().min(2048)), focused: true, events: std::mem::take(&mut a.events), ..Default::default() };
@@ -123,6 +123,11 @@ fn frame() -> i32 {
         if std::mem::take(&mut a.shot) { a.events.push(Event::Screenshot { viewport_id: ViewportId::ROOT, user_data: Default::default(), image: Arc::new(a.painter.read_screen_rgba(px)) }); wait = 0; }
         for c in out.platform_output.commands { match c { OutputCommand::CopyText(t) => ask(format!("copy:{t}")), OutputCommand::OpenUrl(u) => ask(format!("url:{}", u.url)), _ => {} } }
         wait + if a.ctx.wants_keyboard_input() { 1024 } else { 0 } + if a.app.stays() { 2048 } else { 0 }
+    }))).unwrap_or_else(|p| {
+        let message = p.downcast_ref::<String>().map(String::as_str)
+            .or_else(|| p.downcast_ref::<&str>().copied()).unwrap_or("Unknown rendering error");
+        files::report(&format!("RuVoai recovered from a rendering panic: {message}"));
+        500
     })
 }
 /// Has the phone read a video RuVoai can't, such as one filmed on an iPhone. It leaves numbered pictures and returns the seconds between them.
