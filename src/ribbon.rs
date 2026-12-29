@@ -58,9 +58,9 @@ impl App {
         }));
 
         let items: Vec<Item> = match tab {
-            0 => vec![T(Tool::Select, "Select"), T(Tool::Move, "Move"), T(Tool::Scale, "Scale"), T(Tool::Rotate, "Rotate"), Sep, Cmd(C::Snap, "Snap"), Cmd(C::Grid, "Grid"), Sep, Cmd(C::AddMenu, "Part"), Cmd(C::Dup, "Copy"), Cmd(C::Delete, "Delete"), Sep, Cmd(C::Import, "Import"), Cmd(C::Export, "Export")],
+            0 => vec![T(Tool::Select, "Select"), T(Tool::Move, "Move"), T(Tool::Scale, "Scale"), T(Tool::Rotate, "Rotate"), Sep, Cmd(C::Align(0), "Align X"), Cmd(C::Align(1), "Align Y"), Cmd(C::Align(2), "Align Z"), Sep, Cmd(C::Snap, "Snap"), Cmd(C::Grid, "Grid"), Sep, Cmd(C::AddMenu, "Part"), Cmd(C::Dup, "Copy"), Cmd(C::Delete, "Delete"), Sep, Cmd(C::Import, "Import"), Cmd(C::Export, "Export")],
             1 => vec![Cmd(C::Join, "Join"), Cmd(C::SepLoose, "Separate"), Cmd(C::Smooth, "Smooth"), Cmd(C::Flat, "Flat"), Sep, Cmd(C::Union, "Union"), Cmd(C::Sub, "Subtract"), Cmd(C::Inter, "Intersect"), Sep, Cmd(C::ApplyMods, "Apply"), Cmd(C::OriginCenter, "Center")],
-            2 => vec![Cmd(C::SV, "Points"), Cmd(C::SE, "Edges"), Cmd(C::SF, "Faces"), Sep, Cmd(C::Extrude, "Extrude"), Cmd(C::Inset, "Inset"), Cmd(C::Bevel, "Bevel"), Cmd(C::Loop, "Loop cut"), Cmd(C::Knife, "Knife"), Cmd(C::Subdivide, "Divide"), Cmd(C::Bridge, "Bridge"), Cmd(C::Fill, "Fill"), Cmd(C::MergeC, "Merge"), Cmd(C::FlipN, "Flip")],
+            2 => vec![Cmd(C::SV, "Points"), Cmd(C::SE, "Edges"), Cmd(C::SF, "Faces"), Sep, Cmd(C::Grow, "Select more"), Cmd(C::Shrink, "Select less"), Sep, Cmd(C::Extrude, "Extrude"), Cmd(C::Inset, "Inset"), Cmd(C::Bevel, "Bevel"), Cmd(C::Loop, "Loop cut"), Cmd(C::Knife, "Knife"), Cmd(C::Subdivide, "Divide"), Cmd(C::Bridge, "Bridge"), Cmd(C::Fill, "Fill"), Cmd(C::MergeC, "Merge"), Cmd(C::FlipN, "Flip")],
             3 => vec![Cmd(C::Remesh, "Remesh"), Cmd(C::Smooth, "Smooth"), Cmd(C::Flat, "Flat")],
             4 => vec![Cmd(C::AddMenu, "Add"), Cmd(C::FxPlay, "Play"), Cmd(C::Lighting, "Light")],
             5 => vec![Cmd(C::AddKey, "Key"), Cmd(C::Attach, "Attach"), Cmd(C::Detach, "Detach"), Cmd(C::Record, "Record")],
