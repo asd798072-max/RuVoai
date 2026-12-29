@@ -131,6 +131,14 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "roblox_car" => Ok(Out::Text(crate::drive::luau(&ed.scene)?)),
         "check_model" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
         "redo" => { ed.redo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
+        "capture_turntable" => {
+            let mut a = args.clone();
+            a["views"] = json!([
+                "front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left",
+                "front-high", "right-high", "back-high", "left-high", "top", "low", "corner", "back corner"
+            ]);
+            run(ed, "look_around", &a)
+        }
         "look_around" => {
             let mut e = craft::double(ed, time(args)?);
             let only = match args["object"].as_str() { Some(n) => Some(find(ed, &Some(n.into()))?), None => None };
