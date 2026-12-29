@@ -149,7 +149,7 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
                 craft::aim(&mut e, a, b);
                 l.push(crate::soft::picture(&e.frame(), 960, 600)); names.push("your own view");
             } else {
-                let want: Vec<&str> = match args["views"].as_array() { Some(v) if !v.is_empty() => v.iter().filter_map(Value::as_str).take(9).collect(), _ => vec!["corner", "front", "right", "back corner", "back", "top"] };
+                let want: Vec<&str> = match args["views"].as_array() { Some(v) if !v.is_empty() => v.iter().filter_map(Value::as_str).take(16).collect(), _ => vec!["corner", "front", "right", "back corner", "back", "top"] };
                 let (w, h) = if want.len() == 1 { (960, 600) } else if want.len() < 5 { (560, 420) } else { (480, 360) };
                 for v in want {
                     let v = craft::VIEWS.iter().find(|x| x.0 == v).ok_or_else(|| format!("There is no view called {v}. There are: {}", craft::VIEWS.map(|v| v.0).join(", ")))?;
