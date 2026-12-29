@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds target/real.apk. Needs the Android SDK (platform 35, build tools 35), an NDK, a JDK and Rust.
+# Builds target/ruvoai.apk. Needs the Android SDK (platform 35, build tools 35), an NDK, a JDK and Rust.
 #   ANDROID_JAR   .../platforms/android-35/android.jar
 #   BUILD_TOOLS   .../build-tools/35.0.0
 #   NDK           .../ndk/<version>
@@ -30,7 +30,7 @@ cp "$out/dex/classes.dex" "$out/stage/"; (cd "$out/stage" && zip -qr "$out/raw.a
 "$BUILD_TOOLS/zipalign" -f -p 4 "$out/raw.apk" "$out/aligned.apk"
 if [ -z "${KEYSTORE:-}" ]; then
   KEYSTORE=$out/debug.keystore; KEYSTORE_PASS=android
-  [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android -alias real -dname "CN=RuForma Studio debug" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
+  [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android -alias real -dname "CN=RuVoai" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
 fi
 export KEYSTORE_PASS
 "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out target/real.apk "$out/aligned.apk"
