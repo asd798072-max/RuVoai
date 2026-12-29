@@ -225,9 +225,11 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
             let id = find(ed, &args["name"].as_str().map(str::to_string))?;
             let o = ed.scene.get(id).ok_or("Object disappeared")?;
             let edges = o.mesh.edge_faces();
+            let boundary_count = edges.values().filter(|f| f.len() == 1).count();
+            let non_manifold_count = edges.values().filter(|f| f.len() != 2).count();
             let boundary: Vec<_> = edges.iter().filter(|(_, f)| f.len() == 1).map(|(e,_)| *e).take(500).collect();
             let nonmanifold: Vec<_> = edges.iter().filter(|(_, f)| f.len() != 2).map(|(e,_)| *e).take(500).collect();
-            Ok(Out::Text(json!({"object":o.name,"edge_count":edges.len(),"boundary_count":boundary.len(),"non_manifold_count":nonmanifold.len(),"boundary_edges_sample":boundary,"non_manifold_edges_sample":nonmanifold}).to_string()))
+            Ok(Out::Text(json!({"object":o.name,"edge_count":edges.len(),"boundary_count":boundary_count,"non_manifold_count":non_manifold_count,"boundary_edges_sample":boundary,"non_manifold_edges_sample":nonmanifold}).to_string()))
         }
         "inspect_scene_bounds" => {
             let scene = ed.scene.resting();
