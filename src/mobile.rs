@@ -9,7 +9,7 @@ use std::{cell::RefCell, ffi::c_void, path::PathBuf, sync::{Arc, Mutex}, time::I
 static ASKS: Mutex<Vec<String>> = Mutex::new(vec![]);
 pub fn ask(s: String) { ASKS.lock().unwrap().push(s); }
 
-struct Host { ctx: Context, painter: egui_glow::Painter, gl: Arc<glow::Context>, app: App, events: Vec<Event>, finger: Option<u64>, touches: std::collections::BTreeMap<u64, Pos2>, t0: Instant, size: [f32; 2], scale: f32, inset: [f32; 4], shot: bool }
+struct Host { ctx: Context, painter: egui_glow::Painter, gl: Arc<glow::Context>, app: App, events: Vec<Event>, finger: Option<u64>, touches: std::collections::BTreeMap<u64, Pos2>, failures: u8, t0: Instant, size: [f32; 2], scale: f32, inset: [f32; 4], shot: bool }
 thread_local! { static HOST: RefCell<Option<Host>> = const { RefCell::new(None) }; }
 fn with<R: Default>(f: impl FnOnce(&mut Host) -> R) -> R { HOST.with(|h| h.borrow_mut().as_mut().map(f).unwrap_or_default()) }
 
@@ -28,7 +28,7 @@ fn start(load: impl FnMut(&str) -> *const c_void) {
         let old = h.take();
         let (t0, size, scale, inset) = old.as_ref().map_or((Instant::now(), [1.0; 2], 1.0, [0.0; 4]), |o| (o.t0, o.size, o.scale, o.inset));
         let app = match old { Some(o) => o.app.rebind(&ctx), None => App::new(&ctx, vec![], false) };
-        *h = Some(Host { ctx, painter, gl, app, events: vec![], finger: None, touches: Default::default(), t0, size, scale, inset, shot: false });
+        *h = Some(Host { ctx, painter, gl, app, events: vec![], finger: None, touches: Default::default(), failures: 0, t0, size, scale, inset, shot: false });
     });
 }
 /// Pixels, pixels per point, and the edges covered by bars, notches and the keyboard: left, top, right, bottom.
@@ -53,6 +53,10 @@ fn resize(w: f32, h: f32, scale: f32, mut inset: [f32; 4]) {
 /// gestures alive and prevents a stuck pointer when Android changes pointer ownership.
 fn touch(phase: i32, id: u64, x: f32, y: f32) {
     with(|a| {
+        if a.failures >= 3 {
+            if phase == 0 { a.failures = 0; a.events.clear(); a.touches.clear(); a.finger = None; }
+            return;
+        }
         let pos = pos2(x, y) / a.scale;
         let phase = [TouchPhase::Start, TouchPhase::Move, TouchPhase::End, TouchPhase::Cancel][phase.clamp(0, 3) as usize];
         a.events.push(Event::Touch { device_id: TouchDeviceId(0), id: TouchId(id), phase, pos, force: None });
@@ -99,7 +103,7 @@ fn key(k: i32) {
     })
 }
 fn picked(kind: &str, p: PathBuf) { files::chosen(match kind { "open" => Pick::Open, "image" => Pick::Image, "song" => Pick::Song, "reference" => Pick::Reference, _ => Pick::Import }, p); }
-fn pause() { with(|a| a.app.pause()) }
+fn pause() { with(|a| { a.app.view.stop_pad(); a.touches.clear(); if let Some(id) = a.finger.take() { let gone = pos2(-1e4, -1e4); a.events.extend([Event::Touch { device_id: TouchDeviceId(0), id: TouchId(id), phase: TouchPhase::Cancel, pos: gone, force: None }, Event::PointerMoved(gone), Event::PointerButton { pos: gone, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }, Event::PointerGone]); } a.app.pause(); }) }
 /// Called a few times a second while off the screen. False when the shell may let the app sleep.
 fn work() -> bool {
     // A mistake while building must not take the open project down with it. The hook above has already noted it.
@@ -108,7 +112,9 @@ fn work() -> bool {
 
 /// Draws a frame. Returns milliseconds until the next one is due, plus 1024 while a text field wants the keyboard, plus 2048 while an AI may go on building off the screen.
 fn frame() -> i32 {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with(|a| {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if with(|a| a.failures >= 3) { return 250; }
+        let wait = with(|a| {
         let s = a.scale;
         let rect = Rect::from_min_max(pos2(a.inset[0], a.inset[1]) / s, pos2(a.size[0] - a.inset[2], a.size[1] - a.inset[3]) / s);
         let mut raw = RawInput { screen_rect: Some(rect), time: Some(a.t0.elapsed().as_secs_f64()), max_texture_side: Some(a.painter.max_texture_side().min(2048)), focused: true, events: std::mem::take(&mut a.events), ..Default::default() };
@@ -139,11 +145,34 @@ fn frame() -> i32 {
             wait = wait.max(16);
         }
         wait + if a.ctx.wants_keyboard_input() { 1024 } else { 0 } + if a.app.stays() { 2048 } else { 0 }
-    }))).unwrap_or_else(|p| {
+        });
+        with(|a| a.failures = 0);
+        wait
+    })).unwrap_or_else(|p| {
         let message = p.downcast_ref::<String>().map(String::as_str)
             .or_else(|| p.downcast_ref::<&str>().copied()).unwrap_or("Unknown rendering error");
         files::report(&format!("RuVoai recovered from a rendering panic: {message}"));
-        500
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with(|a| {
+            a.failures = a.failures.saturating_add(1);
+            a.finger = None;
+            a.touches.clear();
+            a.events.clear();
+            a.shot = false;
+            a.app.view.stop_pad();
+            a.app.sheet = None;
+            if a.failures > 1 || a.app.rd.as_ref().is_some_and(|r| r.is_poisoned()) {
+                a.app.rd = None;
+                a.app.step = 1000;
+            }
+            a.ctx = Context::default();
+            a.app.logo = App::look(&a.ctx);
+            a.app.media.forget();
+            a.app.link = None;
+            a.app.shot = None;
+            a.app.ed.toast.push(("Rendering error recovered. Save your project and check the problem report.".into(), true, a.t0.elapsed().as_secs_f64()));
+            if a.failures >= 3 { ask("renderError".into()); }
+        })));
+        100
     })
 }
 /// Has the phone read a video RuVoai can't, such as one filmed on an iPhone. It leaves numbered pictures and returns the seconds between them.
