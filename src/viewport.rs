@@ -104,7 +104,9 @@ impl View {
         let (m, size) = (self.mouse, self.size);
         let md = ui.input(|i| i.modifiers);
         let press = ui.input(|i| i.pointer.press_origin()).map(|p| g(p, r)).unwrap_or(m);
-        let delta = { let d = resp.drag_delta(); V2::new(d.x, d.y) };
+        // Orbit and pan need this frame's motion, not drag_delta()'s cumulative
+        // distance from the press point (which compounds movement every frame).
+        let delta = ui.input(|i| { let d = i.pointer.delta(); V2::new(d.x, d.y) });
 
         // Fingers and trackpads
         if resp.hovered() || resp.dragged() {
