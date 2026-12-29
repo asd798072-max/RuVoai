@@ -207,7 +207,25 @@ mod android {
         });
     }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_start(_: JNIEnv, _: JClass) {
-        start(|n| { let n = CString::new(n).unwrap(); unsafe { let p = eglGetProcAddress(n.as_ptr()); if p.is_null() { dlsym(std::ptr::null_mut(), n.as_ptr()) } else { p } } });
+        // A panic must never unwind across JNI: that aborts the whole Android process.
+        // Graphics setup is the first native operation on a newly-created GL surface,
+        // so turn recoverable setup panics into a report instead of an opaque SIGABRT.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            start(|n| {
+                let n = CString::new(n).unwrap();
+                unsafe {
+                    let p = eglGetProcAddress(n.as_ptr());
+                    if p.is_null() { dlsym(std::ptr::null_mut(), n.as_ptr()) } else { p }
+                }
+            });
+        }));
+        if let Err(p) = result {
+            let message = p.downcast_ref::<String>().map(String::as_str)
+                .or_else(|| p.downcast_ref::<&str>().copied())
+                .unwrap_or("Unknown panic during Android graphics startup");
+            log(&format!("Core.start recovered from panic: {message}"));
+            files::report(&format!("Android graphics startup failed: {message}"));
+        }
     }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_resize(_: JNIEnv, _: JClass, w: jfloat, h: jfloat, s: jfloat, l: jfloat, t: jfloat, r: jfloat, b: jfloat) { resize(w, h, s, [l, t, r, b]); }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_touch(_: JNIEnv, _: JClass, phase: jint, id: jint, x: jfloat, y: jfloat) { touch(phase, id as u64, x, y); }
