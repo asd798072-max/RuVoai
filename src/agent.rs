@@ -162,6 +162,10 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
             Ok(Out::Text(json!({ "count": scene.sounds.len(), "sounds": serde_json::to_value(&scene.sounds).map_err(|e| e.to_string())? }).to_string()))
         }
         "inspect_scene_health" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
+        "inspect_active_object" => {
+            let name = ed.active().map(|o| o.name.clone()).ok_or("There is no active object")?;
+            run(ed, "inspect_object", &json!({"name":name}))
+        }
         "inspect_visibility" => {
             let scene = ed.scene.resting();
             let items: Vec<Value> = scene.objects.iter().map(|o| json!({"name":o.name,"visible":o.visible,"selected":ed.sel.contains(&o.id)})).collect();
