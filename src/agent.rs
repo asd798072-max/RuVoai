@@ -209,7 +209,7 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         }
         "inspect_scene_materials" => {
             let scene = ed.scene.resting();
-            let materials: Vec<Value> = scene.objects.iter().flat_map(|o| o.mats.iter().map(move |m| json!({"object":o.name,"name":m.name,"color":hex([m.color[0],m.color[1],m.color[2]]),"metallic":m.metallic,"roughness":m.roughness,"emission":m.emission,"texture":m.tex.as_ref().map(|t| &t.name)}))).collect();
+            let materials: Vec<Value> = scene.objects.iter().flat_map(|o| o.mats.iter().map(move |m| json!({"object":o.name.clone(),"name":m.name.clone(),"color":hex([m.color[0],m.color[1],m.color[2]]),"metallic":m.metallic,"roughness":m.roughness,"emission":m.emission,"texture":m.tex.as_ref().map(|t| &t.name)}))).collect();
             Ok(Out::Text(json!({"material_slots":materials.len(),"materials":materials}).to_string()))
         }
         "inspect_object_smoothness" => {
