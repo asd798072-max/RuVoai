@@ -17,7 +17,7 @@ mod os {
     pub fn pick(p: Pick) {
         let d = rfd::FileDialog::new();
         match p {
-            Pick::Open => if let Some(f) = d.add_filter("RuForma Studio project", &["real"]).pick_file() { chosen(p, f) },
+            Pick::Open => if let Some(f) = d.add_filter("RuVoai project", &["real"]).pick_file() { chosen(p, f) },
             Pick::Import => for f in d.add_filter("3D models", &crate::io::IMPORT_EXT).pick_files().unwrap_or_default() { chosen(p, f) },
             Pick::Song => for f in d.add_filter("Songs and videos", &SONGS).pick_files().unwrap_or_default() { chosen(p, f) },
             Pick::Reference => for f in d.add_filter("Pictures and videos", &["png", "jpg", "jpeg", "webp", "bmp", "mp4", "mov", "m4v"]).pick_files().unwrap_or_default() { chosen(p, f) },
@@ -26,7 +26,7 @@ mod os {
     }
     /// Where to write a new file.
     pub fn target(name: &str, ext: &str) -> Option<PathBuf> {
-        let what = if ext == "real" { "RuForma Studio project" } else { ext };
+        let what = if ext == "real" { "RuVoai project" } else { ext };
         let p = rfd::FileDialog::new().add_filter(what, &[ext]).set_file_name(format!("{name}.{ext}")).save_file()?;
         Some(if p.extension().is_none() { p.with_extension(ext) } else { p })
     }
