@@ -162,6 +162,88 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
             Ok(Out::Text(json!({ "count": scene.sounds.len(), "sounds": serde_json::to_value(&scene.sounds).map_err(|e| e.to_string())? }).to_string()))
         }
         "inspect_scene_health" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
+        "inspect_mesh_uvs" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let corners: usize = o.mesh.faces.iter().map(|f| f.v.len()).sum();
+            let uv_count: usize = o.mesh.faces.iter().map(|f| f.uv.len()).sum();
+            let invalid = o.mesh.faces.iter().flat_map(|f| f.uv.iter()).filter(|uv| !uv.is_finite()).count();
+            let outside = o.mesh.faces.iter().flat_map(|f| f.uv.iter()).filter(|uv| uv.is_finite() && (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)).count();
+            Ok(Out::Text(json!({"object":o.name,"face_corners":corners,"uv_coordinates":uv_count,"missing_uv_corners":corners.saturating_sub(uv_count),"invalid_uvs":invalid,"uvs_outside_0_1":outside}).to_string()))
+        }
+        "inspect_mesh_creases" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let weights: Vec<f32> = o.mesh.crease.iter().map(|(_,w)| *w).collect();
+            let avg = if weights.is_empty() { 0.0 } else { weights.iter().sum::<f32>() / weights.len() as f32 };
+            Ok(Out::Text(json!({"object":o.name,"crease_edges":weights.len(),"average_weight":avg,"maximum_weight":weights.iter().copied().fold(0.0,f32::max)}).to_string()))
+        }
+        "inspect_object_metadata" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            Ok(Out::Text(json!({"name":o.name,"primitive":o.prim.map(|p| format!("{p:?}")),"mesh_asset_id":o.mesh_id,"credit":o.credit,"locked":o.locked,"visible":o.visible,"smooth_angle_degrees":o.smooth_angle.to_degrees(),"selected":ed.sel.contains(&o.id)}).to_string()))
+        }
+        "inspect_surface" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let smooth = o.mesh.faces.iter().filter(|f| f.smooth).count();
+            let flat = o.mesh.faces.len().saturating_sub(smooth);
+            Ok(Out::Text(json!({"object":o.name,"smooth_faces":smooth,"flat_faces":flat,"material_slots":o.mats.len(),"smooth_angle_degrees":o.smooth_angle.to_degrees()}).to_string()))
+        }
+        "inspect_scene_objects_by_type" => {
+            let scene = ed.scene.resting();
+            let mut meshes=0usize; let mut lights=0usize; let mut effects=0usize; let mut bones=0usize;
+            for o in &scene.objects { if o.lamp.is_some(){lights+=1;} else if o.fx.is_some(){effects+=1;} else if o.bone.is_some(){bones+=1;} else {meshes+=1;} }
+            Ok(Out::Text(json!({"total":scene.objects.len(),"meshes":meshes,"lights":lights,"effects":effects,"bones":bones}).to_string()))
+        }
+        "inspect_asset_credits" => {
+            let scene = ed.scene.resting();
+            let items: Vec<Value> = scene.objects.iter().filter(|o| !o.credit.is_empty() || !o.mesh_id.is_empty()).map(|o| json!({"name":o.name,"credit":o.credit,"mesh_asset_id":o.mesh_id})).collect();
+            Ok(Out::Text(json!({"credited_assets":items.len(),"assets":items}).to_string()))
+        }
+        "inspect_scene_visibility" => {
+            let scene = ed.scene.resting();
+            let visible = scene.objects.iter().filter(|o| o.visible).count();
+            let selected_visible = scene.objects.iter().filter(|o| o.visible && ed.sel.contains(&o.id)).count();
+            Ok(Out::Text(json!({"total":scene.objects.len(),"visible":visible,"hidden":scene.objects.len()-visible,"selected":ed.sel.len(),"selected_visible":selected_visible}).to_string()))
+        }
+        "inspect_scene_materials" => {
+            let scene = ed.scene.resting();
+            let materials: Vec<Value> = scene.objects.iter().flat_map(|o| o.mats.iter().map(move |m| json!({"object":o.name,"name":m.name,"color":hex([m.color[0],m.color[1],m.color[2]]),"metallic":m.metallic,"roughness":m.roughness,"emission":m.emission,"texture":m.tex.as_ref().map(|t| &t.name)}))).collect();
+            Ok(Out::Text(json!({"material_slots":materials.len(),"materials":materials}).to_string()))
+        }
+        "inspect_object_smoothness" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let smooth = o.mesh.faces.iter().filter(|f| f.smooth).count();
+            Ok(Out::Text(json!({"object":o.name,"smooth_faces":smooth,"flat_faces":o.mesh.faces.len()-smooth,"smooth_angle_degrees":o.smooth_angle.to_degrees()}).to_string()))
+        }
+        "inspect_mesh_degeneracy" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let degenerate = o.mesh.faces.iter().filter(|f| f.v.len()<3 || o.mesh.face_normal_raw(f).length_squared()<1e-12).count();
+            Ok(Out::Text(json!({"object":o.name,"faces":o.mesh.faces.len(),"degenerate_faces":degenerate,"valid_faces":o.mesh.faces.len().saturating_sub(degenerate)}).to_string()))
+        }
+        "inspect_mesh_vertex_density" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let (lo,hi)=o.mesh.bounds(); let d=hi-lo; let volume=(d.x*d.y*d.z).abs();
+            Ok(Out::Text(json!({"object":o.name,"vertices":o.mesh.pos.len(),"bounds_size":d.to_array(),"bounds_volume":volume,"vertices_per_cubic_unit":if volume>1e-9{o.mesh.pos.len() as f32/volume}else{0.0}}).to_string()))
+        }
+        "inspect_modifier_estimate" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let mut estimate=o.mesh.tri_count() as f64;
+            for m in &o.mods { estimate *= match &m.m {
+                Mod::Subsurf{levels}=>4f64.powi(*levels as i32),
+                Mod::Array{count,..}|Mod::RadialArray{count,..}=>*count as f64,
+                Mod::Mirror{axis,..}=>2f64.powi(axis.iter().filter(|v|**v).count() as i32),
+                Mod::Screw{steps,..}=>*steps as f64*2.0,
+                Mod::Wireframe{..}=>8.0, Mod::Skin{sides,..}=>*sides as f64*3.0,
+                Mod::Bevel{segs,..}=>3.0+*segs as f64*2.0, Mod::Solidify{..}=>2.5, _=>1.0
+            }; }
+            Ok(Out::Text(json!({"object":o.name,"base_triangles":o.mesh.tri_count(),"estimated_evaluated_triangles":estimate,"warning":estimate>1_000_000.0}).to_string()))
+        }
         "inspect_active_object" => {
             let name = ed.active().map(|o| o.name.clone()).ok_or("There is no active object")?;
             run(ed, "inspect_object", &json!({"name":name}))
@@ -290,6 +372,20 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "apply_mirror" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Mirror","settings":{"axis":args["axis"]}}), args, "Mirror"),
         "apply_remesh" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Remesh","settings":{"res":args["resolution"]}}), args, "Remesh"),
         "apply_smooth" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Smooth","settings":{"factor":args["factor"],"iters":args["iterations"]}}), args, "Smooth"),
+        "set_smooth_shading" => one(ed, json!({"op":"edit","object":args["name"],"smooth":args["smooth"]}), args, "Shading"),
+        "add_pipe" => one(ed, json!({"op":"pipe","name":args["name"],"vertices":args["vertices"],"radius":args["radius"],"segments":args["segments"],"color":args["color"]}), args, "Pipe"),
+        "add_loft" => one(ed, json!({"op":"loft","name":args["name"],"sections":args["sections"],"curved":args["curved"],"color":args["color"]}), args, "Loft"),
+        "add_sweep" => one(ed, json!({"op":"sweep","name":args["name"],"vertices":args["vertices"],"points":args["points"],"closed":args["closed"],"curved":args["curved"],"color":args["color"]}), args, "Sweep"),
+        "add_mesh" => one(ed, json!({"op":"mesh","name":args["name"],"vertices":args["vertices"],"faces":args["faces"],"color":args["color"]}), args, "Mesh"),
+        "add_outline" => one(ed, json!({"op":"outline","name":args["name"],"points":args["points"],"amount":args["thickness"],"position":args["position"],"rotation":args["rotation"],"color":args["color"]}), args, "Outline"),
+        "add_animation" => one(ed, json!({"op":"animate","object":args["name"],"keys":args["keys"],"length":args["length"],"looped":args["looped"]}), args, "Animation"),
+        "add_texture_layer" => one(ed, json!({"op":"texture","object":args["name"],"base":args["base"],"repeat":args["repeat"],"paint":args["paint"]}), args, "Texture layer"),
+        "set_object_color" => one(ed, json!({"op":"edit","object":args["name"],"color":args["color"]}), args, "Color"),
+        "set_object_roughness" => one(ed, json!({"op":"edit","object":args["name"],"roughness":args["roughness"]}), args, "Roughness"),
+        "set_object_metallic" => one(ed, json!({"op":"edit","object":args["name"],"metallic":args["metallic"]}), args, "Metallic"),
+        "set_object_glow" => one(ed, json!({"op":"edit","object":args["name"],"glow":args["glow"]}), args, "Emission"),
+        "set_object_opacity" => one(ed, json!({"op":"edit","object":args["name"],"opacity":args["opacity"]}), args, "Opacity"),
+        "add_array_modifier" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Array","settings":{"count":args["count"],"offset":args["offset"],"relative":args["relative"]}}), args, "Array"),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "screenshot" => {
             use std::f32::consts::{FRAC_PI_2 as Q, PI};
