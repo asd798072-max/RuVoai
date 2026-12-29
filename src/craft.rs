@@ -305,7 +305,12 @@ pub fn check(ed: &Editor, secs: f32) -> Value {
 
 // ---------------------------------------------------------------- Looking
 
-pub const VIEWS: [(&str, f32, f32); 8] = [("front", -std::f32::consts::FRAC_PI_2, 0.12), ("right", 0.0, 0.12), ("back", std::f32::consts::FRAC_PI_2, 0.12), ("left", std::f32::consts::PI, 0.12), ("corner", -0.9, 0.5), ("back corner", 2.2, 0.5), ("top", -std::f32::consts::FRAC_PI_2, 1.5607), ("low", -1.1, 0.02)];
+pub const VIEWS: [(&str, f32, f32); 16] = [
+    ("front", -1.5708, 0.12), ("front-right", -1.0472, 0.12), ("right", 0.0, 0.12), ("back-right", 1.0472, 0.12),
+    ("back", 1.5708, 0.12), ("back-left", 2.0944, 0.12), ("left", 3.1416, 0.12), ("front-left", 4.1888, 0.12),
+    ("front-high", -1.5708, 0.82), ("right-high", 0.0, 0.82), ("back-high", 1.5708, 0.82), ("left-high", 3.1416, 0.82),
+    ("top", -1.5708, 1.5607), ("low", -1.1, 0.02), ("corner", -0.9, 0.5), ("back corner", 2.2, 0.5),
+];
 /// Something else to draw with, so the user's own view and playhead stay put.
 pub fn double(ed: &Editor, time: Option<f32>) -> Editor {
     let mut e = Editor::new(ed.scene.resting());
