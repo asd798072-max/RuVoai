@@ -1,18 +1,27 @@
 # RuVoai
 
-RuVoai is a Rust-based 3D modeling and sculpting studio derived from the upstream RuForma Studio project.
+RuVoai is a Rust-based 3D modeling and sculpting studio derived from RuForma Studio.
 
-## Upstream project and attribution
+## Project status
 
-- Upstream: https://github.com/imnotnathan99-dev/RuForma-Studio
+The upstream application source and assets have been imported. RuVoai-specific improvements are being developed directly on the `main` branch. Changes are being validated incrementally; a successful source import does not by itself mean every platform build is ready.
+
+## AI integration (MCP)
+
+RuVoai includes an MCP bridge implementation:
+
+- The Rust application connects outward to an MCP Worker over a secure WebSocket.
+- The Worker exposes the project tools to compatible AI clients.
+- The application asks for approval before executing a newly connected AI's requests.
+- The AI can inspect and modify the open 3D scene through the tool dispatcher.
+
+The Worker implementation and deployment guide are in [mcp/](mcp/). A Worker must be deployed to an account you control and configured in the app before an external AI can connect. Keep the generated connection link private: it grants access to the currently open project.
+
+## Upstream attribution and license
+
+- Upstream project: https://github.com/imnotnathan99-dev/RuForma-Studio
 - Upstream license: GNU General Public License v3.0 (GPL-3.0-only)
-- This repository is an independent derivative. Original copyright and license notices must be preserved.
-- RuVoai-specific modifications will be documented as they are made.
+- This repository is a derivative. Preserve original copyright and license notices.
+- RuVoai-specific changes are documented in the commit history.
 
-## Development status
-
-Initial repository setup. The next stage is importing the upstream application source, preserving its license notices, and then implementing RuVoai-specific modeling and professional sculpting improvements.
-
-## License
-
-This derivative is distributed under GPL-3.0-only. See [LICENSE](LICENSE).
+See [LICENSE](LICENSE).
