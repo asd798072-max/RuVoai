@@ -109,7 +109,7 @@ public final class MainActivity extends Activity {
         progress.setTitle("Downloading RuVoai update"); progress.setMessage("Please keep the app open.");
         progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL); progress.setMax(100); progress.setIndeterminate(true); progress.setCancelable(false); progress.show();
         new Thread(() -> {
-            File apk = new File(getCacheDir(), "ruforma-update.apk");
+            File apk = new File(getCacheDir(), "ruvoai-update.apk");
             int sessionId = -1;
             android.content.pm.PackageInstaller installer = getPackageManager().getPackageInstaller();
             try {
