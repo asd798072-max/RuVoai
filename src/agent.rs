@@ -406,8 +406,8 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "add_wireframe" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Wireframe","settings":{"thickness":args["thickness"]}}), args, "Wireframe"),
         "add_decimate" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Decimate","settings":{"ratio":args["ratio"]}}), args, "Decimate"),
         "add_displace" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Displace","settings":{"strength":args["strength"],"scale":args["scale"],"seed":args["seed"].as_u64().unwrap_or(1)}}), args, "Displace"),
-        "add_screw" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Screw","settings":{"steps":args["steps"],"angle":args["angle"],"height":args["height"]}}), args, "Screw"),
-        "add_radial_array" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"RadialArray","settings":{"count":args["count"],"axis":args["axis"],"angle":args["angle"]}}), args, "Radial array"),
+        "add_screw" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Screw","settings":{"steps":args["steps"],"angle":args["angle"].as_f64().unwrap_or(360.0),"height":args["height"].as_f64().unwrap_or(0.0)}}), args, "Screw"),
+        "add_radial_array" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"RadialArray","settings":{"count":args["count"],"axis":args["axis"],"angle":args["angle"].as_f64().unwrap_or(360.0)}}), args, "Radial array"),
         "add_lathe" => one(ed, json!({"op":"lathe","name":args["name"],"points":args["profile"],"segments":args["segments"],"color":args["color"]}), args, "Lathe"),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "screenshot" => {
