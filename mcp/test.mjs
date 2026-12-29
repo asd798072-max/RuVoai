@@ -11,7 +11,7 @@ const connect = async (k) => { const c = new Client({ name: "test", version: "1"
 const app = (k, onAsk) => new Promise((ok, no) => { const w = new WebSocket(`${base.replace("http", "ws")}/app`, { headers: { Authorization: `Bearer ${k}` } }); w.on("open", () => ok(w)); w.on("error", no); w.on("message", (m) => { if (String(m) !== "pong") onAsk(JSON.parse(m), w); }); });
 
 const c = await connect(key);
-assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ["list_objects","scene_stats","selected_objects","object_bounds","inspect_materials","inspect_modifiers","inspect_animation","inspect_lights","inspect_references","inspect_sounds","inspect_scene_health","set_transform","set_material","duplicate_object","delete_object","add_primitive","add_modifier","sculpt_mesh","texture_object","boolean_objects","edit_faces","add_light","inspect_object","mesh_topology","get_scene","python","how_to","proportions","blueprint","build","screenshot","capture_turntable","look_around","script","check_model","roblox_car","find_sounds","sound","record_video","add_reference","see_reference","library","undo","redo"]);
+assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ["list_objects","scene_stats","selected_objects","object_bounds","inspect_materials","inspect_modifiers","inspect_animation","inspect_lights","inspect_references","inspect_sounds","inspect_scene_health","set_transform","set_material","duplicate_object","delete_object","add_primitive","add_modifier","sculpt_mesh","texture_object","boolean_objects","edit_faces","add_light","inspect_visibility","inspect_object_links","inspect_mesh_components","inspect_scene_settings","rename_object","set_visibility","set_parent","add_effect","set_scene_lighting","add_text","inspect_object","mesh_topology","get_scene","python","how_to","proportions","blueprint","build","screenshot","capture_turntable","look_around","script","check_model","roblox_car","find_sounds","sound","record_video","add_reference","see_reference","library","undo","redo"]);
 let r = await c.callTool({ name: "how_to", arguments: { topic: "vehicle" } });
 assert.ok(!r.isError && r.content[0].text.includes("wheelbase"));
 assert.ok((await c.callTool({ name: "how_to", arguments: { topic: "nope" } })).isError);
@@ -35,6 +35,14 @@ for (const [name, args] of [
   ["boolean_objects", { object: "Cube", with: "Cutter", how: "subtract" }],
   ["edit_faces", { name: "Cube", side: "top", action: "extrude", amount: 0.2 }],
   ["add_light", { name: "Key", position: [0, 0, 3], light: "Point" }],
+  ["inspect_visibility", {}], ["inspect_object_links", { name: "Cube" }],
+  ["inspect_mesh_components", { name: "Cube" }], ["inspect_scene_settings", {}],
+  ["rename_object", { name: "Cube", new_name: "Main Cube" }],
+  ["set_visibility", { name: "Cube", visible: false }],
+  ["set_parent", { name: "Wheel", parent: "Car" }],
+  ["add_effect", { name: "Smoke", preset: "Smoke" }],
+  ["set_scene_lighting", { time_of_day: 18, shadows: true }],
+  ["add_text", { text: "RuVoai", size: [1, 1, 1] }],
 ]) {
   const reply = await c.callTool({ name, arguments: args });
   assert.equal(reply.content[0].text, `${name}:${JSON.stringify(args)}`);
