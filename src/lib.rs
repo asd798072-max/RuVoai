@@ -17,7 +17,7 @@ use std::{path::{Path, PathBuf}, sync::{mpsc::*, Arc, Mutex}};
 use theme::*;
 use sound::{Fx, Sound};
 
-/// A song the user added. Its file sits in RuForma Studio's own songs folder.
+/// A song the user added. Its file sits in RuVoai's own songs folder.
 #[derive(Serialize, Deserialize, Default, Clone)]
 struct Song { file: String, title: String, artist: String }
 
@@ -76,7 +76,7 @@ struct Away { on: bool, /** When it left, and when it last noted that it is stil
 fn passed(t: Option<std::time::SystemTime>) -> f32 { t.and_then(|t| t.elapsed().ok()).map_or(0.0, |d| d.as_secs_f32()) }
 /// Seconds without a request before the app lets the phone rest.
 const REST: f32 = 3600.0;
-const NO: &str = "The user turned this connection down in RuForma Studio. Don't try again unless they ask you to.";
+const NO: &str = "The user turned this connection down in RuVoai. Don't try again unless they ask you to.";
 
 struct App {
     stage: Stage,
@@ -190,7 +190,7 @@ impl App {
             let v = self.view.size;
             let a = if v.min_element() > 1.0 { (v.x / v.y).clamp(0.6, 2.4) } else { 16.0 / 9.0 };
             let i = soft::picture(&self.ed.frame(), if a > 1.0 { 960 } else { (960.0 * a) as usize }, if a > 1.0 { (960.0 / a) as usize } else { 960 });
-            match agent::jpeg(&i) { Ok(b) => self.reply(&s.id, true, "The 3D view in RuForma Studio.".into(), Some(b)), Err(e) => self.reply(&s.id, false, e, None) }
+            match agent::jpeg(&i) { Ok(b) => self.reply(&s.id, true, "The 3D view in RuVoai.".into(), Some(b)), Err(e) => self.reply(&s.id, false, e, None) }
         }
         // The system may end the app at any time, so save soon after each change.
         if MOBILE && self.ed.dirty && self.stage == Stage::Editor && self.away.save.is_some() && passed(self.away.save) > 3.0 { self.away.save = None; self.save(false); }
@@ -209,7 +209,7 @@ impl App {
         let _ = std::fs::remove_file(f);
         let mut l = s.lines();
         let (secs, stays) = (l.next()?.parse::<u64>().ok()?, l.next()? == "true");
-        files::report(&format!("RuForma Studio {} was closed about {secs} s after it left the screen. Building in the background: {}", env!("CARGO_PKG_VERSION"), if stays { "on" } else { "off" }));
+        files::report(&format!("RuVoai {} was closed about {secs} s after it left the screen. Building in the background: {}", env!("CARGO_PKG_VERSION"), if stays { "on" } else { "off" }));
         Some(l.next().unwrap_or("").into())
     }
     /// Goes back to the project that was open when the phone closed the app.
@@ -217,7 +217,7 @@ impl App {
         let Some(n) = self.away.lost.take().filter(|n| !n.is_empty()) else { return };
         let Some(p) = self.set.recent.iter().map(PathBuf::from).find(|p| p.file_name().is_some_and(|x| *x == *n)) else { return };
         self.open(&p, now);
-        if self.ed.path.is_some() { self.ed.say("RuForma Studio was closed while you were away. Your project is back"); }
+        if self.ed.path.is_some() { self.ed.say("RuVoai was closed while you were away. Your project is back"); }
     }
     /// The app is on the screen again.
     fn welcome(&mut self) {
@@ -245,7 +245,7 @@ impl App {
     /// Copies a song in, so it keeps playing if the original is moved.
     fn add_song(&mut self, p: &Path) {
         let name = p.file_name().unwrap_or_default().to_string_lossy().to_string();
-        let Some(t) = sound::Track::open(p) else { self.music_err = format!("{name} has no sound RuForma Studio can play"); return };
+        let Some(t) = sound::Track::open(p) else { self.music_err = format!("{name} has no sound RuVoai can play"); return };
         let Some(d) = files::songs() else { return };
         let (stem, ext) = (p.file_stem().unwrap_or_default().to_string_lossy().to_string(), p.extension().unwrap_or_default().to_string_lossy().to_string());
         let file = (1..).map(|i| if i == 1 { name.clone() } else { format!("{stem} {i}.{ext}") }).find(|f| !d.join(f).exists()).unwrap();
@@ -266,7 +266,7 @@ impl App {
             let mut on = !self.set.no_music;
             if ui.checkbox(&mut on, "Play music on the main menu").changed() { self.set.no_music = !on; self.set.save(); }
             ui.add_space(6.0);
-            if self.set.songs.is_empty() { ui.add(Label::new(RichText::new("Playing RuForma Studio's own theme. Add songs or videos from this device to hear those instead.").color(DIM)).wrap()); }
+            if self.set.songs.is_empty() { ui.add(Label::new(RichText::new("Playing RuVoai's own theme. Add songs or videos from this device to hear those instead.").color(DIM)).wrap()); }
             let (mut del, mut edit) = (None, false);
             let playing = self.sound.playing().1.filter(|_| on && self.stage == Stage::Menu);
             ScrollArea::vertical().max_height((ctx.screen_rect().height() - 330.0).max(120.0)).show(ui, |ui| for (i, s) in self.set.songs.iter_mut().enumerate() {
@@ -280,13 +280,13 @@ impl App {
                 let b = ui.interact(q, Id::new(("unsong", &s.file)), Sense::click());
                 b.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, "Remove song"));
                 glyph(ui.painter(), q.center(), ph::TRASH, 18.0, if b.hovered() { Color32::WHITE } else { DIM });
-                if b.on_hover_text("Remove from RuForma Studio").clicked() { del = Some(i); }
+                if b.on_hover_text("Remove from RuVoai").clicked() { del = Some(i); }
             });
             if !self.music_err.is_empty() { ui.add(Label::new(RichText::new(&self.music_err).color(RED)).wrap()); }
             ui.add_space(8.0);
             if primary(ui, "Add songs").clicked() { files::pick(Pick::Song); }
             ui.add_space(4.0);
-            // This is RuForma Studio's copy; the original stays where it was.
+            // This is RuVoai's copy; the original stays where it was.
             if let Some(i) = del { let s = self.set.songs.remove(i); self.send_songs(); if let Some(d) = files::songs() { let _ = std::fs::remove_file(d.join(s.file)); } edit = true; }
             if edit { self.set.save(); }
         });
@@ -302,7 +302,7 @@ impl App {
         let t = (now - self.song.0) as f32;
         if t > STAY { return; }
         let k = ease(t / 0.45) * ease((STAY - t) / 0.4);
-        let theme = Song { title: "RuForma Studio Theme".into(), artist: "RuForma Studio".into(), ..Default::default() };
+        let theme = Song { title: "RuVoai Theme".into(), artist: "RuVoai".into(), ..Default::default() };
         let s = i.and_then(|i| self.set.songs.get(i)).unwrap_or(&theme);
         let scr = ctx.screen_rect();
         let size = vec2((scr.width() - 24.0).min(320.0), 56.0);
@@ -858,7 +858,7 @@ impl App {
         for q in std::mem::take(&mut self.held) {
             if !self.set.link_ok.contains(&q.from) {
                 if q.at.elapsed().as_secs() < 24 { self.held.push_back(q); ctx.request_repaint_after(std::time::Duration::from_secs(1)); }
-                else { self.reply(&q.id, false, "RuForma Studio is asking the user to approve this connection. Ask them to tap Approve in RuForma Studio, then try again. Nothing was changed.".into(), None); }
+                else { self.reply(&q.id, false, "RuVoai is asking the user to approve this connection. Ask them to tap Approve in RuVoai, then try again. Nothing was changed.".into(), None); }
                 continue;
             }
             if self.stage == Stage::Menu { self.start(Start::Empty, now); }
@@ -907,7 +907,7 @@ impl App {
             let i = i.region(&self.view_rect, Some(ctx.pixels_per_point()));
             let r = agent::jpeg(&i);
             self.shot = None;
-            match r { Ok(b) => self.reply(&id, true, "The 3D view in RuForma Studio.".into(), Some(b)), Err(e) => self.reply(&id, false, e, None) }
+            match r { Ok(b) => self.reply(&id, true, "The 3D view in RuVoai.".into(), Some(b)), Err(e) => self.reply(&id, false, e, None) }
         } else if s.asked && now - s.at > 10.0 { self.shot = None; self.reply(&id, false, "Couldn't take a picture of the view.".into(), None); }
         ctx.request_repaint();
     }
@@ -949,7 +949,7 @@ impl App {
         Window::new(RichText::new("Connect an AI").font(bold(16.0))).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).vscroll(is_side(ctx)).max_height(ctx.screen_rect().height() - if is_side(ctx) { 60.0 } else { 0.0 }).open(&mut open).show(ctx, |ui| {
             ui.set_width((ctx.screen_rect().width() - 40.0).min(460.0));
             ui.add_space(4.0);
-            for (n, s) in ["Tap Copy link.", "In ChatGPT, Claude or Gemini, open the settings, find Connectors or Apps, and add a custom one. Paste the link there.", if MOBILE { "Ask the AI to connect, then come back here and tap Approve." } else { "Ask the AI to build something." }, if MOBILE && !self.set.link_rest { "Ask it to build. You can leave RuForma Studio, and it keeps building in the background." } else if MOBILE { "Ask it to build, then switch back here right away." } else { "Tap Approve when RuForma Studio asks." }].iter().enumerate() {
+            for (n, s) in ["Tap Copy link.", "In ChatGPT, Claude or Gemini, open the settings, find Connectors or Apps, and add a custom one. Paste the link there.", if MOBILE { "Ask the AI to connect, then come back here and tap Approve." } else { "Ask the AI to build something." }, if MOBILE && !self.set.link_rest { "Ask it to build. You can leave RuVoai, and it keeps building in the background." } else if MOBILE { "Ask it to build, then switch back here right away." } else { "Tap Approve when RuVoai asks." }].iter().enumerate() {
                 ui.horizontal_top(|ui| { ui.label(RichText::new(format!("{}", n + 1)).font(bold(14.0)).color(Color32::WHITE)); ui.add(Label::new(RichText::new(*s).color(DIM)).wrap()); });
             }
             ui.add_space(10.0);
@@ -1016,7 +1016,7 @@ impl App {
         }
         self.step += 1;
         if ctx.input(|i| i.viewport().close_requested()) && !self.quit_ok && self.ed.dirty && self.stage == Stage::Editor { ctx.send_viewport_cmd(ViewportCommand::CancelClose); self.ask = Some(After::Quit); }
-        let title = format!("{}{} - RuForma Studio", if self.ed.dirty { "• " } else { "" }, self.ed.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or("Untitled".into()));
+        let title = format!("{}{} - RuVoai", if self.ed.dirty { "• " } else { "" }, self.ed.path.as_ref().and_then(|p| p.file_stem()).map(|s| s.to_string_lossy().to_string()).unwrap_or("Untitled".into()));
         if ctx.input(|i| i.viewport().title.as_deref() != Some(&title)) && self.stage == Stage::Editor { ctx.send_viewport_cmd(ViewportCommand::Title(title)); }
         if std::mem::take(&mut self.home) { self.leave(After::Menu, ctx, now); }
         for k in [Pick::Open, Pick::Import] { while let Some(p) = files::take(k) { self.pending.push(p); } }
@@ -1070,7 +1070,7 @@ impl App {
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
-const HELP: &str = "RuForma Studio - 3D building and modeling
+const HELP: &str = "RuVoai - 3D building and modeling
 
   real [files...]                 open a .real project or import models
   real --convert <in> <out>       convert between formats without a window
@@ -1111,9 +1111,9 @@ pub fn desktop() -> eframe::Result {
     let size = if args.iter().any(|a| a == "--phone") { [390.0, 844.0] } else { [1440.0, 900.0] };
     let files = args.into_iter().filter(|a| !a.starts_with("--")).map(PathBuf::from).collect();
     let ic = image::load_from_memory(include_bytes!("../assets/icon.png")).unwrap().to_rgba8();
-    let vp = ViewportBuilder::default().with_title("RuForma Studio").with_app_id("real").with_inner_size(size).with_min_inner_size([360.0, 480.0]).with_icon(IconData { width: ic.width(), height: ic.height(), rgba: ic.into_raw() }).with_drag_and_drop(true);
+    let vp = ViewportBuilder::default().with_title("RuVoai").with_app_id("real").with_inner_size(size).with_min_inner_size([360.0, 480.0]).with_icon(IconData { width: ic.width(), height: ic.height(), rgba: ic.into_raw() }).with_drag_and_drop(true);
     let opts = eframe::NativeOptions { viewport: vp, renderer: eframe::Renderer::Glow, ..Default::default() };
-    eframe::run_native("RuForma Studio", opts, Box::new(move |cc| Ok(Box::new(Desk(App::new(&cc.egui_ctx, files, skip))))))
+    eframe::run_native("RuVoai", opts, Box::new(move |cc| Ok(Box::new(Desk(App::new(&cc.egui_ctx, files, skip))))))
 }
 
 #[cfg(test)]
