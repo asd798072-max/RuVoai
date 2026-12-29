@@ -29,6 +29,8 @@ pub struct View {
 enum Drag { #[default] None, Orbit, Pan, Look, Box, Line, Measure, Sculpt }
 
 impl View {
+    pub fn stop_pad(&mut self) { self.stick = V2::ZERO; self.lift = 0.0; self.vel = V3::ZERO; }
+
     pub fn show(&mut self, ui: &mut Ui, ed: &mut Editor, rd: &Option<Arc<Mutex<Renderer>>>, panel_keys: bool) -> Option<C> {
         let r = ui.available_rect_before_wrap();
         let id = Id::new("view3d");
