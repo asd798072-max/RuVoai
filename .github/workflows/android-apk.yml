@@ -1,5 +1,9 @@
 name: RuVoai Android APK
 
+concurrency:
+  group: ruvoai-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [main]
