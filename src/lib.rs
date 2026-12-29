@@ -652,6 +652,7 @@ impl App {
                 if icon(ui, ph::GRID_FOUR, ed.grid, 32.0, "Grid").clicked() { ed.grid = !ed.grid; }
                 if icon(ui, ph::PERSPECTIVE, !ed.cam.ortho, 32.0, "Perspective (5)").clicked() { ed.cam.ortho = !ed.cam.ortho; }
                 if icon(ui, ph::CORNERS_OUT, false, 32.0, "Frame selected (.)").clicked() { *act = Some(C::FrameSel); }
+                if icon(ui, ph::PLUGS_CONNECTED, self.link_open, 32.0, "AI connection").clicked() { self.link_open = !self.link_open; }
             }
         });
     }
