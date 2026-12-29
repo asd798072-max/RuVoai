@@ -33,5 +33,5 @@ if [ -z "${KEYSTORE:-}" ]; then
   [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android -alias real -dname "CN=RuVoai" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
 fi
 export KEYSTORE_PASS
-"$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out target/real.apk "$out/aligned.apk"
-"$BUILD_TOOLS/apksigner" verify target/real.apk && ls -la target/real.apk
+"$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out target/ruvoai.apk "$out/aligned.apk"
+"$BUILD_TOOLS/apksigner" verify target/ruvoai.apk && ls -la target/ruvoai.apk
