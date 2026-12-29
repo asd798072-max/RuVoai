@@ -197,6 +197,27 @@ const nameOf = (d: string) => str(d);
 
 export const TOOLS = [
   {
+    name: "list_objects",
+    title: "Find scene objects",
+    description: "Search the live scene by object name, optionally return only selected objects. Returns real object metadata, not guessed names.",
+    inputSchema: { type: "object", properties: { query: str("Optional case-insensitive part of the object name."), selected_only: yes("Return only currently selected objects.") }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "inspect_object",
+    title: "Inspect one object",
+    description: "Read the exact live properties of one named object: transform, dimensions, material color, modifiers, face count, visibility and attachment data.",
+    inputSchema: { type: "object", required: ["name"], properties: { name: str("Exact object name, case-insensitive.") }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "mesh_topology",
+    title: "Inspect mesh topology",
+    description: "Measure the actual mesh of a named object: vertices, faces, edges, open boundary edges, non-manifold edges and isolated vertices. Use before and after sculpting to catch topology problems.",
+    inputSchema: { type: "object", required: ["name"], properties: { name: str("Name of a mesh object.") }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "get_scene",
     title: "Read the scene",
     description: "List every object in the open RuVoai project with its name, position, rotation, size, color, modifiers and face count.",
