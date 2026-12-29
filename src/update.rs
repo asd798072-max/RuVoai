@@ -3,7 +3,7 @@ use crate::theme::*;
 use egui::*;
 use std::sync::Mutex;
 
-const LATEST: &str = "https://api.github.com/repos/imnotnathan99-dev/RuForma-Studio/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/asd798072-max/RuVoai/releases/latest";
 
 #[derive(Clone)]
 enum State { Closed, Checking, Latest, New(String, String), Failed(String) }
@@ -12,10 +12,10 @@ static STATE: Mutex<State> = Mutex::new(State::Closed);
 fn numbers(v: &str) -> Vec<u32> { v.trim_start_matches('v').split('.').map(|n| n.parse().unwrap_or(0)).collect() }
 
 fn ask() -> Result<State, String> {
-    let agent = ureq::AgentBuilder::new().user_agent("RuFormaStudio").timeout(std::time::Duration::from_secs(20)).build();
+    let agent = ureq::AgentBuilder::new().user_agent("RuVoai").timeout(std::time::Duration::from_secs(20)).build();
     let text = match agent.get(LATEST).call() {
         Ok(r) => r.into_string().map_err(|e| e.to_string())?,
-        Err(ureq::Error::Status(404, _)) => return Err("No public release found yet".into()),
+        Err(ureq::Error::Status(404, _)) => return Err("No RuVoai update is published yet".into()),
         Err(_) => return Err("Couldn't reach GitHub. Check the internet connection".into()),
     };
     let v: serde_json::Value = serde_json::from_str(&text).map_err(|e| e.to_string())?;
