@@ -1,6 +1,7 @@
 package app.real.studio;
 
 import android.app.Activity;
+import android.app.PendingIntent;
 import android.content.*;
 import android.database.Cursor;
 import android.graphics.Insets;
