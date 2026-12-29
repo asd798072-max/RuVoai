@@ -12,8 +12,8 @@ const app = (k, onAsk) => new Promise((ok, no) => { const w = new WebSocket(`${b
 
 const c = await connect(key);
 const advertised = (await c.listTools()).tools.map((t) => t.name);
-assert.equal(advertised.length, 123);
-assert.equal(new Set(advertised).size, 123);
+assert.equal(advertised.length, 124);
+assert.equal(new Set(advertised).size, 124);
 for (const name of ["face_inset","face_extrude","face_bevel","face_subdivide","face_extrude_individual","face_poke","face_fatten","face_smooth","boolean_cut","boolean_union","boolean_intersect","add_solidify","add_wireframe","add_decimate","add_displace","add_screw","add_radial_array","add_lathe","apply_cast","apply_skin","apply_simple_deform","apply_triangulate","apply_weld"]) assert.ok(advertised.includes(name), name);
 let r = await c.callTool({ name: "how_to", arguments: { topic: "vehicle" } });
 assert.ok(!r.isError && r.content[0].text.includes("wheelbase"));
@@ -50,7 +50,7 @@ for (const [name, args] of [
   ["inspect_object_metadata", { name: "Cube" }], ["inspect_surface", { name: "Cube" }],
   ["inspect_scene_objects_by_type", {}], ["inspect_asset_credits", {}],
   ["inspect_scene_visibility", {}], ["inspect_scene_materials", {}],
-  ["inspect_object_smoothness", { name: "Cube" }], ["inspect_mesh_degeneracy", { name: "Cube" }],
+  ["inspect_object_smoothness", { name: "Cube" }], ["inspect_mesh_degeneracy", { name: "Cube" }], ["inspect_mesh_quality", { name: "Cube" }],
   ["inspect_mesh_vertex_density", { name: "Cube" }], ["inspect_modifier_estimate", { name: "Cube" }],
   ["set_smooth_shading", { name: "Cube", smooth: true }],
   ["add_pipe", { name: "Pipe", vertices: [[0,0,0],[0,0,1]], radius: 0.1 }],
