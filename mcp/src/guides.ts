@@ -14,12 +14,12 @@ Give every section the same number of points, and use 60 to 140 sections, closer
 
 export const GUIDES: Record<string, string> = {
   geometry: `Hard-surface geometry, shells and cavities
-1. Plan the topology before cutting. Keep the main surface clean, apply scale before precision operations, and make the cutter a separate temporary mesh.
+1. Plan the topology before cutting. Keep the main surface clean, apply scale before precision operations, and make the cutter a separate temporary mesh. Use face_inset for a controlled rim, face_extrude for raised geometry, face_extrude_individual for separate panel features, face_poke for radial topology, and face_fatten for normal-based relief.
 2. Use Boolean Difference for a true opening, channel, slot or recessed cavity. Make the cutter extend fully through the target for a through-hole; stop it inside the target for a pocket. Avoid coplanar faces and barely touching surfaces.
 3. Use face Inset for a border that follows the selected face, then Extrude inward for a controlled recess. Bevel the resulting rim with a small width and multiple segments.
-4. Use Solidify for wall thickness on a sheet or open surface. Check the offset and inspect the inside; Solidify is not a substitute for a Boolean opening.
+4. Use add_solidify for wall thickness on a sheet or open surface. Use add_wireframe for edge struts, add_skin for edge skeletons, and add_weld to merge near-coincident vertices. Check the offset and inspect the inside; Solidify is not a substitute for a Boolean opening.
 5. For repeated surface grooves, build one clean groove profile and repeat it evenly along the surface, or use a displacement texture for fine shallow detail. Keep the large silhouette smooth and reserve dense geometry for areas that need it.
-6. Inspect the result from the front, side, back and inside. Check normals, non-manifold edges, self-intersections and thin walls before adding materials.
+6. Inspect the result from the front, side, back and inside. Use mesh_topology, inspect_mesh_degeneracy and inspect_mesh_vertex_density to measure the real mesh. Check normals, non-manifold edges, self-intersections and thin walls before adding materials.
 7. Keep the cutter hidden but available until the result is verified. Apply destructive operations only after a saved undo point and a visual inspection.`,
   vehicle: `Vehicles
 1. Proportions decide everything. Take length, width, height, wheelbase, track, tire size, overhangs, hood height, beltline and where the windshield starts from proportions, and write them as constants at the top. Place the wheels first and hang the body on them. The usual mistakes: hood too long, cabin too far back, wheels too small, body too high off the ground, windows too tall. Compare before detailing.
