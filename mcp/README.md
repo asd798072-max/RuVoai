@@ -1,12 +1,12 @@
-# RuForma Studio MCP server
+# RuVoai MCP server
 
-Lets ChatGPT, Claude, Gemini or any other AI that speaks MCP see and build in the project you have open in RuForma Studio. It runs on your own Cloudflare account.
+Lets ChatGPT, Claude, Gemini or any other AI that speaks MCP see and build in the project you have open in RuVoai. It runs on your own Cloudflare account.
 
 ```
-Your AI  ->  your Worker (/mcp/<key>)  <-  RuForma Studio, on your computer
+Your AI  ->  your Worker (/mcp/<key>)  <-  RuVoai, on your computer
 ```
 
-RuForma Studio connects out to the Worker, so nothing on your computer is opened to the internet.
+RuVoai connects out to the Worker, so nothing on your computer is opened to the internet.
 
 ## Set it up
 
@@ -20,12 +20,12 @@ Pasting the code into the dashboard editor doesn't work, because that leaves out
 
 From a computer with [Node.js](https://nodejs.org) 22 or newer, you can use `cd mcp && npm install && npx wrangler login && npm run deploy` instead.
 
-Either way you get an address like `real-mcp.yourname.workers.dev`. Opening it should show the RuForma Studio website, which is in the `site` folder. Then:
+Either way you get an address like `real-mcp.yourname.workers.dev`. Opening it should show the RuVoai website, which is in the `site` folder. Then:
 
-1. In RuForma Studio, choose **View > Connect an AI**, press **Disconnect** if it is online, and put that address under **Server**.
+1. In RuVoai, choose **View > Connect an AI**, press **Disconnect** if it is online, and put that address under **Server**.
 2. Press **Copy link**. This also turns the connection on.
 3. Add the link to the AI you use. The same link works for all of them, and there is no sign-in, so choose no authentication if you're asked.
-4. RuForma Studio shows a notification when an AI wants to connect. Press **Approve** or **Cancel**. Nothing the AI asks for runs before you approve it.
+4. RuVoai shows a notification when an AI wants to connect. Press **Approve** or **Cancel**. Nothing the AI asks for runs before you approve it.
 
 | AI | Where to add the link |
 |---|---|
@@ -42,7 +42,7 @@ claude mcp add --transport http real <link>
 gemini mcp add --transport http real <link>
 ```
 
-Then ask for something, such as "build a small house in RuForma Studio and check how it looks" or "add a blue torch flame in RuForma Studio".
+Then ask for something, such as "build a small house in RuVoai and check how it looks" or "add a blue torch flame in RuVoai".
 
 ## Tools
 
@@ -69,10 +69,10 @@ The AI can't open, save or export files on your computer through this.
 
 ## Keep the link private
 
-The link contains a random key, and anyone who has it can see and change your open project while RuForma Studio is connected. If it gets out, press **New link** in RuForma Studio and update the connector.
+The link contains a random key, and anyone who has it can see and change your open project while RuVoai is connected. If it gets out, press **New link** in RuVoai and update the connector.
 
-RuForma Studio remembers the AIs you approve, by the name they give, until you remove them or make a new link. The name is only what the AI says it is, so keep the link itself private.
+RuVoai remembers the AIs you approve, by the name they give, until you remove them or make a new link. The name is only what the AI says it is, so keep the link itself private.
 
 ## Work on it
 
-`npm run dev` runs it at `localhost:8787`, which RuForma Studio also accepts as an address. `npm test` checks the protocol, and `npm run check` checks the types.
+`npm run dev` runs it at `localhost:8787`, which RuVoai also accepts as an address. `npm test` checks the protocol, and `npm run check` checks the types.
