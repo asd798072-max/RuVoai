@@ -53,8 +53,9 @@ impl Camera {
         2.0 * d * ((self.fov + if self.ortho { 0.0 } else { self.kick }) * 0.5).tan() / h
     }
     pub fn orbit(&mut self, d: Vec2) {
+        if !d.is_finite() { return; }
         self.goal = None;
-        self.yaw -= d.x * 0.0075;
+        self.yaw = (self.yaw - d.x * 0.0075).rem_euclid(std::f32::consts::TAU);
         self.pitch = (self.pitch + d.y * 0.0075).clamp(-1.5607, 1.5607);
     }
     /// Turn in place, like a first-person view.
@@ -64,17 +65,20 @@ impl Camera {
         self.target = e + self.forward() * self.dist;
     }
     pub fn pan(&mut self, d: Vec2, h: f32) {
+        if !d.is_finite() || !h.is_finite() || h <= 0.0 { return; }
         self.goal = None;
         let k = self.px(self.target, h);
-        self.target += (self.up() * d.y - self.right() * d.x) * k;
+        let delta = (self.up() * d.y - self.right() * d.x) * k;
+        if delta.is_finite() { self.target += delta; }
     }
     pub fn zoom(&mut self, f: f32) {
+        if !f.is_finite() || f <= 0.0 { return; }
         self.goal = None;
         self.dist = (self.dist * f).clamp(0.02, 20000.0);
     }
     /// Joystick movement: x = strafe, y = forward, z = up, over the ground plane.
     pub fn fly(&mut self, v: Vec3, dt: f32) {
-        if v == Vec3::ZERO { return; }
+        if !v.is_finite() || !dt.is_finite() || dt <= 0.0 || v == Vec3::ZERO { return; }
         self.goal = None;
         let f = Vec3::new(-self.yaw.cos(), -self.yaw.sin(), 0.0);
         self.target += (self.right() * v.x + f * v.y + Vec3::Z * v.z) * dt * self.dist.max(0.5) * 1.9;
