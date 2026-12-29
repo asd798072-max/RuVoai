@@ -163,23 +163,6 @@ fn os_stills(p: &str, d: &str, most: i32, fps: f32, side: i32) -> f32 {
     unsafe { real_stills(p.as_ptr(), d.as_ptr(), most, fps, side) }
 }
 #[cfg(target_os = "android")]
-fn os_stills(p: &str, d: &str, most: i32, fps: f32, side: i32) -> f32 {
-    use jni::objects::{JClass, JValue};
-    let Some(core) = android::CORE.get() else { return 0.0 };
-    let r = (|| {
-        let vm = unsafe { jni::JavaVM::from_raw(ndk_context::android_context().vm().cast()) }.ok()?;
-        let mut env = vm.attach_current_thread().ok()?;
-        let (p, d) = (env.new_string(p).ok()?, env.new_string(d).ok()?);
-        let c: &JClass = core.as_obj().into();
-        let v = env.call_static_method(c, "stills", "(Ljava/lang/String;Ljava/lang/String;IFI)F", &[(&p).into(), (&d).into(), JValue::Int(most), JValue::Float(fps), JValue::Int(side)]);
-        if env.exception_check().unwrap_or(true) { let _ = env.exception_clear(); return None; }
-        v.ok()?.f().ok()
-    })();
-    r.unwrap_or(0.0)
-}
-fn next_ask() -> Option<String> { let mut l = ASKS.lock().unwrap(); if l.is_empty() { None } else { Some(l.remove(0)) } }
-
-#[cfg(target_os = "android")]
 mod android {
     use super::*;
     use jni::{objects::{JClass, JObject, JString}, sys::{jfloat, jint, jstring}, JNIEnv};
@@ -189,28 +172,42 @@ mod android {
     #[link(name = "GLESv3")] extern "C" {}
     extern "C" { fn dlsym(h: *mut c_void, n: *const c_char) -> *const c_void; }
     fn log(s: &str) { let s = CString::new(s.replace('\0', " ")).unwrap(); unsafe { __android_log_write(6, c"RuVoai".as_ptr(), s.as_ptr()); } }
-    /// Kept because a thread of our own can't look up the app's classes.
+    fn panic_message(p: &(dyn std::any::Any + Send)) -> &str {
+        p.downcast_ref::<String>().map(String::as_str)
+            .or_else(|| p.downcast_ref::<&str>().copied())
+            .unwrap_or("Unknown Rust panic in Android native callback")
+    }
+    // Never allow a Rust unwind to cross the JNI ABI: that aborts the Android process.
+    fn guarded<T: Default>(name: &str, f: impl FnOnce() -> T) -> T {
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
+            Ok(value) => value,
+            Err(p) => {
+                let message = panic_message(p.as_ref());
+                log(&format!("{name} recovered from panic: {message}"));
+                files::report(&format!("Android native callback {name} failed: {message}"));
+                T::default()
+            }
+        }
+    }
     pub static CORE: std::sync::OnceLock<jni::objects::GlobalRef> = std::sync::OnceLock::new();
     fn st(env: &mut JNIEnv, s: &JString) -> String { env.get_string(s).map(|s| s.into()).unwrap_or_default() }
 
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_init(mut env: JNIEnv, me: JClass, ctx: JObject, set: JString, docs: JString, tmp: JString) {
-        static ONCE: std::sync::Once = std::sync::Once::new();
-        let d = [&set, &docs, &tmp].map(|s| PathBuf::from(st(&mut env, s)));
-        ONCE.call_once(|| {
-            if let Ok(c) = env.new_global_ref(&me) { let _ = CORE.set(c); }
-            std::panic::set_hook(Box::new(|i| log(&i.to_string())));
-            files::set_dirs(d);
-            // The sound library looks these up. The reference is kept for the life of the process.
-            let g = env.new_global_ref(ctx).unwrap();
-            unsafe { ndk_context::initialize_android_context(env.get_java_vm().unwrap().get_java_vm_pointer().cast(), g.as_obj().as_raw().cast()); }
-            std::mem::forget(g);
+        guarded("Core.init", || {
+            static ONCE: std::sync::Once = std::sync::Once::new();
+            let d = [&set, &docs, &tmp].map(|s| PathBuf::from(st(&mut env, s)));
+            ONCE.call_once(|| {
+                if let Ok(c) = env.new_global_ref(&me) { let _ = CORE.set(c); }
+                std::panic::set_hook(Box::new(|i| log(&i.to_string())));
+                files::set_dirs(d);
+                let g = env.new_global_ref(ctx).unwrap();
+                unsafe { ndk_context::initialize_android_context(env.get_java_vm().unwrap().get_java_vm_pointer().cast(), g.as_obj().as_raw().cast()); }
+                std::mem::forget(g);
+            });
         });
     }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_start(_: JNIEnv, _: JClass) {
-        // A panic must never unwind across JNI: that aborts the whole Android process.
-        // Graphics setup is the first native operation on a newly-created GL surface,
-        // so turn recoverable setup panics into a report instead of an opaque SIGABRT.
-        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        guarded("Core.start", || {
             start(|n| {
                 let n = CString::new(n).unwrap();
                 unsafe {
@@ -218,24 +215,17 @@ mod android {
                     if p.is_null() { dlsym(std::ptr::null_mut(), n.as_ptr()) } else { p }
                 }
             });
-        }));
-        if let Err(p) = result {
-            let message = p.downcast_ref::<String>().map(String::as_str)
-                .or_else(|| p.downcast_ref::<&str>().copied())
-                .unwrap_or("Unknown panic during Android graphics startup");
-            log(&format!("Core.start recovered from panic: {message}"));
-            files::report(&format!("Android graphics startup failed: {message}"));
-        }
+        });
     }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_resize(_: JNIEnv, _: JClass, w: jfloat, h: jfloat, s: jfloat, l: jfloat, t: jfloat, r: jfloat, b: jfloat) { resize(w, h, s, [l, t, r, b]); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_touch(_: JNIEnv, _: JClass, phase: jint, id: jint, x: jfloat, y: jfloat) { touch(phase, id as u64, x, y); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_text(mut env: JNIEnv, _: JClass, s: JString) { let s = st(&mut env, &s); text(s); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_key(_: JNIEnv, _: JClass, k: jint) { key(k); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_picked(mut env: JNIEnv, _: JClass, kind: JString, p: JString) { let (k, p) = (st(&mut env, &kind), st(&mut env, &p)); picked(&k, p.into()); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_pause(_: JNIEnv, _: JClass) { pause(); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_work(_: JNIEnv, _: JClass) -> jni::sys::jboolean { work() as u8 }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_frame(_: JNIEnv, _: JClass) -> jint { frame() }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_ask(env: JNIEnv, _: JClass) -> jstring { next_ask().and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_resize(_: JNIEnv, _: JClass, w: jfloat, h: jfloat, s: jfloat, l: jfloat, t: jfloat, r: jfloat, b: jfloat) { guarded("Core.resize", || resize(w, h, s, [l, t, r, b])); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_touch(_: JNIEnv, _: JClass, phase: jint, id: jint, x: jfloat, y: jfloat) { guarded("Core.touch", || touch(phase, id as u64, x, y)); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_text(mut env: JNIEnv, _: JClass, s: JString) { guarded("Core.text", || { let s = st(&mut env, &s); text(s); }); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_key(_: JNIEnv, _: JClass, k: jint) { guarded("Core.key", || key(k)); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_picked(mut env: JNIEnv, _: JClass, kind: JString, p: JString) { guarded("Core.picked", || { let (k, p) = (st(&mut env, &kind), st(&mut env, &p)); picked(&k, p.into()); }); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_pause(_: JNIEnv, _: JClass) { guarded("Core.pause", pause); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_work(_: JNIEnv, _: JClass) -> jni::sys::jboolean { guarded("Core.work", || work() as u8) }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_frame(_: JNIEnv, _: JClass) -> jint { guarded("Core.frame", frame) }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_ask(env: JNIEnv, _: JClass) -> jstring { guarded("Core.ask", || next_ask().and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())) }
 }
 
 #[cfg(target_os = "ios")]
