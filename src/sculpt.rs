@@ -16,6 +16,8 @@ pub struct Stroke {
     /// Grab: vertices caught at the start, per mirrored side.
     pub grabbed: Vec<(u32, f32, Vec3)>,
     pub start: Vec3,
+    /// Last brush sample, used to fill gaps when the pointer moves quickly.
+    pub last: Vec3,
 }
 impl Stroke {
     pub fn new(m: &Mesh, start: Vec3) -> Self {
@@ -26,7 +28,7 @@ impl Stroke {
                 boundary[edge[1] as usize] = true;
             }
         }
-        Stroke { nb: m.neighbors(), nrm: m.vertex_normals(), boundary, grabbed: vec![], start }
+        Stroke { nb: m.neighbors(), nrm: m.vertex_normals(), boundary, grabbed: vec![], start, last: start }
     }
 }
 fn falloff(d: f32) -> f32 { let t = 1.0 - d.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
