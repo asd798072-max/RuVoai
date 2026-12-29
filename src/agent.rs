@@ -47,6 +47,40 @@ type R<T> = Result<T, String>;
 
 pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
     match tool {
+        "list_objects" => {
+            let scene: Value = serde_json::from_str(&describe(ed)).map_err(|e| e.to_string())?;
+            let query = args["query"].as_str().unwrap_or("").trim().to_lowercase();
+            let selected_only = args["selected_only"] == true;
+            let objects = scene["objects"].as_array().ok_or("Scene object list is unavailable")?;
+            let found: Vec<Value> = objects.iter().filter(|o| {
+                (!selected_only || o["selected"] == true) &&
+                (query.is_empty() || o["name"].as_str().unwrap_or("").to_lowercase().contains(&query))
+            }).take(400).cloned().collect();
+            Ok(Out::Text(json!({ "total_in_scene": scene["object_count"], "returned": found.len(), "objects": found }).to_string()))
+        }
+        "inspect_object" => {
+            let name = args["name"].as_str().ok_or("inspect_object needs a name")?;
+            let scene: Value = serde_json::from_str(&describe(ed)).map_err(|e| e.to_string())?;
+            let objects = scene["objects"].as_array().ok_or("Scene object list is unavailable")?;
+            let item = objects.iter().find(|o| o["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
+                .ok_or_else(|| format!("No object named {name}"))?;
+            Ok(Out::Text(item.to_string()))
+        }
+        "mesh_topology" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let object = ed.scene.get(id).ok_or("Object disappeared")?;
+            let edges = object.mesh.edge_faces();
+            let boundary = edges.values().filter(|f| f.len() == 1).count();
+            let non_manifold = edges.values().filter(|f| f.len() != 2).count();
+            let isolated = object.mesh.pos.iter().enumerate().filter(|(i, _)| object.mesh.neighbors().get(*i).is_none_or(|n| n.is_empty())).count();
+            Ok(Out::Text(json!({
+                "name": object.name, "vertices": object.mesh.pos.len(),
+                "faces": object.mesh.faces.len(), "edges": edges.len(),
+                "boundary_edges": boundary, "non_manifold_edges": non_manifold,
+                "isolated_vertices": isolated,
+                "closed_manifold": !edges.is_empty() && non_manifold == 0 && isolated == 0
+            }).to_string()))
+        }
         "get_scene" => Ok(Out::Text(describe(ed))),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "screenshot" => {
