@@ -9,7 +9,7 @@ pub enum C {
     New, Open, Save, SaveAs, Import, Export, Menu, Undo, Redo, Search, AddMenu, Fps, Sound, Music, Link, Keys, Vfx, Effect(u8), FxPlay, Anim, AddKey, Attach, Detach, Record, Sfx, AddRef, Refs, Lamp(bool), Base, Shadows, Lighting,
     Add(Prim), Text, Dup, Delete, DelV, DelE, DelF, Dissolve, DissolveFlat, Join, SepLoose, Separate, Hide, Unhide, Apply, ApplyMods, OriginCenter, OriginCursor, CursorSel, CursorZero,
     Smooth, Flat, Sub, Union, Inter, AddMod(u8), Tab, Sculpt, ObjMode, SV, SE, SF, All, None, Invert, Grow, Shrink, Linked, Bounds, NonManifold, BoxSel,
-    Move, Rotate, Scale, Extrude, ExtrudeEach, Inset, Bevel, BevelV, Loop, Knife, Subdivide, Bridge, Fill, GridFill, FillHoles, Connect, MergeC, MergeF, MergeL, MergeAll, MergeD, Split, Tri, Quads, Poke, FlipN, RecalcN, Fatten, SmoothV, ToSphere, Random, Spin, Slice,
+    Move, Rotate, Scale, Align(u8), Extrude, ExtrudeEach, Inset, Bevel, BevelV, Loop, Knife, Subdivide, Bridge, Fill, GridFill, FillHoles, Connect, MergeC, MergeF, MergeL, MergeAll, MergeD, Split, Tri, Quads, Poke, FlipN, RecalcN, Fatten, SmoothV, ToSphere, Random, Spin, Slice,
     Remesh, UvSmart, UvBox, UvView, UvCyl, UvSphere, UvWin,
     Front, Back, Right, Left, Top, Bottom, Ortho, FrameSel, FrameAll, Xray, Wire, Grid, Checker, ShadeW, ShadeS, ShadeM, Panel, Prop, Snap, Mirror(u8),
 }
@@ -45,6 +45,7 @@ pub fn table() -> &'static [Cmd] {
         add(C::Move, "Move", ph::ARROWS_OUT_CARDINAL, "Object", OBJ, Some((n, K::G)));
         add(C::Rotate, "Rotate", ph::ARROW_CLOCKWISE, "Object", OBJ, Some((n, K::R)));
         add(C::Scale, "Scale", ph::RESIZE, "Object", OBJ, Some((n, K::S)));
+        for (i, axis) in ["X", "Y", "Z"].iter().enumerate() { add(C::Align(i as u8), &format!("Align to active {axis}"), ph::ALIGN_LEFT, "Object", OBJ, None); }
         add(C::Dup, "Duplicate", ph::COPY, "Object", OBJ, Some((s, K::D)));
         add(C::Delete, "Delete", ph::TRASH, "Object", OBJ, Some((n, K::X)));
         add(C::Attach, "Attach to last selected", ph::LINK_SIMPLE, "Object", OBJ, Some((c, K::P)));
@@ -118,8 +119,8 @@ pub fn table() -> &'static [Cmd] {
         add(C::Invert, "Invert", ph::SELECTION_INVERSE, "Select", ANY, None);
         add(C::BoxSel, "Box select", ph::SELECTION, "Select", OBJ | EDT, Some((n, K::B)));
         add(C::Linked, "Select linked", ph::LINK, "Select", EDT, Some((n, K::L)));
-        add(C::Grow, "Grow", ph::ARROWS_OUT, "Select", EDT, Some((c, K::Plus)));
-        add(C::Shrink, "Shrink", ph::ARROWS_IN, "Select", EDT, Some((c, K::Minus)));
+        add(C::Grow, "Select More", ph::ARROWS_OUT, "Select", EDT, Some((c, K::Plus)));
+        add(C::Shrink, "Select Less", ph::ARROWS_IN, "Select", EDT, Some((c, K::Minus)));
         add(C::Bounds, "Open edges", ph::LINE_SEGMENTS, "Select", EDT, None);
         add(C::NonManifold, "Problem edges", ph::WARNING, "Select", EDT, None);
         add(C::Tab, "Toggle Edit mode", ph::VECTOR_THREE, "View", ANY, Some((n, K::Tab)));
@@ -224,6 +225,18 @@ pub fn run(ed: &mut Editor, c: C, mouse: Vec2) -> bool {
         C::NonManifold => { ed.set_smode(SelMode::Edge); ed.select_by(|m| ops::Sel::from_edges(m, m.edge_faces().iter().filter(|x| x.1.len() != 2).map(|x| *x.0))) }
         C::BoxSel => ed.tool = Tool::Box,
         C::Move => ed.begin(Xf::Move, None, mouse, false), C::Rotate => ed.begin(Xf::Rotate, None, mouse, false), C::Scale => ed.begin(Xf::Scale, None, mouse, false),
+        C::Align(axis) => {
+            if axis > 2 { ed.err("Invalid alignment axis"); }
+            else if ed.sel.len() < 2 { ed.err("Select at least two objects to align"); }
+            else if let Some(active) = ed.active().map(|o| o.pos[axis as usize]) {
+                ed.push("Align Objects");
+                for id in ed.sel.clone() {
+                    if let Some(o) = ed.scene.get_mut(id) { o.pos[axis as usize] = active; }
+                }
+                ed.dirty = true;
+                ed.say(format!("Aligned {} objects on {}", ed.sel.len(), ["X", "Y", "Z"][axis as usize]));
+            }
+        }
         C::Extrude => if ed.esel.f.iter().any(|f| *f) { ed.run_drag(Op::Extrude { dist: 0.0 }, mouse) } else if ed.run(Op::Extrude { dist: 0.0 }) { ed.last = None; ed.begin(Xf::Move, None, mouse, false) },
         C::ExtrudeEach => ed.run_drag(Op::ExtrudeEach { dist: 0.0 }, mouse),
         C::Inset => ed.run_drag(Op::Inset { w: 0.0, depth: 0.0, each: false }, mouse),
