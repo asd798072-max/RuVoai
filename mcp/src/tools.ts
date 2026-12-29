@@ -551,6 +551,12 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: "inspect_mesh_quality", title: "Run mesh quality audit",
+    description: "Audit one mesh for invalid vertex positions and face indices, degenerate faces, open boundaries, non-manifold edges, isolated vertices and zero-length edges. Returns a quality_ok flag and exact counts.",
+    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "inspect_mesh_vertex_density", title: "Inspect vertex density",
     description: "Measure mesh bounds volume and vertex density to help identify over-dense or under-resolved areas.",
     inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
