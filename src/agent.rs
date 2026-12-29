@@ -387,6 +387,15 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "set_object_opacity" => one(ed, json!({"op":"edit","object":args["name"],"opacity":args["opacity"]}), args, "Opacity"),
         "add_array_modifier" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Array","settings":{"count":args["count"],"offset":args["offset"],"relative":args["relative"]}}), args, "Array"),
         "face_inset" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"inset","amount":args["width"],"depth":args["depth"],"far_only":args["far_only"]}), args, "Face inset"),
+        "face_extrude_individual" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"extrude_individual","amount":args["distance"],"far_only":args["far_only"]}), args, "Individual face extrude"),
+        "face_poke" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"poke","amount":args["offset"]}), args, "Face poke"),
+        "face_fatten" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"fatten","amount":args["distance"],"far_only":args["far_only"]}), args, "Face fatten"),
+        "face_smooth" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"smooth","amount":args["factor"],"segments":args["iterations"]}), args, "Face smooth"),
+        "apply_cast" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Cast","settings":{"factor":args["factor"]}}), args, "Cast"),
+        "apply_skin" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Skin","settings":{"radius":args["radius"],"sides":args["sides"].as_u64().unwrap_or(8),"smooth":args["smooth"].as_u64().unwrap_or(1)}}), args, "Skin"),
+        "apply_simple_deform" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"SimpleDeform","settings":{"kind":args["kind"],"axis":args["axis"],"amount":args["amount"]}}), args, "Simple deform"),
+        "apply_triangulate" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Triangulate"}), args, "Triangulate"),
+        "apply_weld" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Weld","settings":{"dist":args["distance"]}}), args, "Weld"),
         "face_extrude" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"extrude","amount":args["distance"],"far_only":args["far_only"]}), args, "Face extrude"),
         "face_bevel" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"bevel","amount":args["width"],"far_only":args["far_only"]}), args, "Face bevel"),
         "face_subdivide" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"subdivide","far_only":args["far_only"]}), args, "Face subdivide"),
@@ -1278,6 +1287,10 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
             let n = ed.toast.len();
             let ok = match s.action.as_deref() {
                 Some("extrude") => ed.run(Op::Extrude { dist: amt }),
+                Some("extrude_individual") => ed.run(Op::ExtrudeEach { dist: amt }),
+                Some("poke") => ed.run(Op::Poke { off: amt }),
+                Some("fatten") => ed.run(Op::Fatten { d: amt }),
+                Some("smooth") => ed.run(Op::Smooth { f: amt.clamp(0.0, 1.0), n: s.segments.unwrap_or(3).clamp(1, 100) }),
                 Some("scale") => {
                     if amt <= 0.0 { return Err("amount, the scale, must be above 0".into()); }
                     let v = ed.esel.verts();
