@@ -41,7 +41,7 @@ const whole = (d: string) => ({ type: "integer", description: d });
 const yes = (d: string) => ({ type: "boolean", description: d });
 const TEXTURES = ["Brick", "Stone wall", "Cobblestone", "Concrete", "Asphalt", "Planks", "Wood", "Bark", "Grass", "Dirt", "Sand", "Snow", "Rock", "Marble", "Tiles", "Roof tiles", "Brushed metal", "Rusty metal", "Metal plates", "Fabric", "Leather", "Scales", "Fur", "Water", "Lava", "Camo"];
 const EFFECTS = ["Fire", "Smoke", "Explosion", "Sparks", "Magic", "Portal", "Aura", "Fountain", "Rain", "Snow", "Fireflies", "Confetti"];
-const VIEWS = ["corner", "front", "right", "back corner", "back", "left", "top", "low"];
+const VIEWS = ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left", "front-high", "right-high", "back-high", "left-high", "top", "low", "corner", "back corner"];
 /** One lump of the mesh engine. */
 const lump = {
   type: "object", additionalProperties: false,
