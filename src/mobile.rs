@@ -9,7 +9,7 @@ use std::{cell::RefCell, ffi::c_void, path::PathBuf, sync::{Arc, Mutex}, time::I
 static ASKS: Mutex<Vec<String>> = Mutex::new(vec![]);
 pub fn ask(s: String) { ASKS.lock().unwrap().push(s); }
 
-struct Host { ctx: Context, painter: egui_glow::Painter, gl: Arc<glow::Context>, app: App, events: Vec<Event>, finger: Option<u64>, t0: Instant, size: [f32; 2], scale: f32, inset: [f32; 4], shot: bool }
+struct Host { ctx: Context, painter: egui_glow::Painter, gl: Arc<glow::Context>, app: App, events: Vec<Event>, finger: Option<u64>, touches: std::collections::BTreeMap<u64, Pos2>, t0: Instant, size: [f32; 2], scale: f32, inset: [f32; 4], shot: bool }
 thread_local! { static HOST: RefCell<Option<Host>> = const { RefCell::new(None) }; }
 fn with<R: Default>(f: impl FnOnce(&mut Host) -> R) -> R { HOST.with(|h| h.borrow_mut().as_mut().map(f).unwrap_or_default()) }
 
@@ -28,7 +28,7 @@ fn start(load: impl FnMut(&str) -> *const c_void) {
         let old = h.take();
         let (t0, size, scale, inset) = old.as_ref().map_or((Instant::now(), [1.0; 2], 1.0, [0.0; 4]), |o| (o.t0, o.size, o.scale, o.inset));
         let app = match old { Some(o) => o.app.rebind(&ctx), None => App::new(&ctx, vec![], false) };
-        *h = Some(Host { ctx, painter, gl, app, events: vec![], finger: None, t0, size, scale, inset, shot: false });
+        *h = Some(Host { ctx, painter, gl, app, events: vec![], finger: None, touches: Default::default(), t0, size, scale, inset, shot: false });
     });
 }
 /// Pixels, pixels per point, and the edges covered by bars, notches and the keyboard: left, top, right, bottom.
@@ -47,33 +47,45 @@ fn resize(w: f32, h: f32, scale: f32, mut inset: [f32; 4]) {
     })
 }
 
-/// Phase: 0 down, 1 move, 2 up, 3 cancelled. Use the real finger position:
-/// a synthetic offset made taps land above and to the left of the user's touch.
+/// Phase: 0 down, 1 move, 2 up, 3 cancelled.
+/// Track every active finger, not just the first one. When the primary finger lifts,
+/// promote another active finger without ending the drag; this keeps two-finger camera
+/// gestures alive and prevents a stuck pointer when Android changes pointer ownership.
 fn touch(phase: i32, id: u64, x: f32, y: f32) {
     with(|a| {
         let pos = pos2(x, y) / a.scale;
         let phase = [TouchPhase::Start, TouchPhase::Move, TouchPhase::End, TouchPhase::Cancel][phase.clamp(0, 3) as usize];
         a.events.push(Event::Touch { device_id: TouchDeviceId(0), id: TouchId(id), phase, pos, force: None });
-        let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        let press = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
         match phase {
-            TouchPhase::Start if a.finger.is_none() => {
-                a.finger = Some(id);
-                a.events.extend([Event::PointerMoved(pos), press(true)]);
+            TouchPhase::Start => {
+                a.touches.insert(id, pos);
+                if a.finger.is_none() {
+                    a.finger = Some(id);
+                    a.events.extend([Event::PointerMoved(pos), press(pos, true)]);
+                }
             }
-            TouchPhase::Move if a.finger == Some(id) => a.events.push(Event::PointerMoved(pos)),
-            TouchPhase::End if a.finger == Some(id) => {
-                a.finger = None;
-                a.events.extend([press(false), Event::PointerGone]);
+            TouchPhase::Move => {
+                a.touches.insert(id, pos);
+                if a.finger == Some(id) { a.events.push(Event::PointerMoved(pos)); }
             }
-            TouchPhase::Cancel if a.finger == Some(id) => {
-                a.finger = None;
-                a.events.extend([
-                    Event::PointerMoved(pos2(-1e4, -1e4)),
-                    Event::PointerButton { pos: pos2(-1e4, -1e4), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE },
-                    Event::PointerGone,
-                ]);
+            TouchPhase::End | TouchPhase::Cancel => {
+                a.touches.remove(&id);
+                if a.finger == Some(id) {
+                    if let Some((&next, &next_pos)) = a.touches.iter().next() {
+                        a.finger = Some(next);
+                        a.events.push(Event::PointerMoved(next_pos));
+                    } else {
+                        a.finger = None;
+                        if phase == TouchPhase::End {
+                            a.events.extend([press(pos, false), Event::PointerGone]);
+                        } else {
+                            let gone = pos2(-1e4, -1e4);
+                            a.events.extend([Event::PointerMoved(gone), press(gone, false), Event::PointerGone]);
+                        }
+                    }
+                }
             }
-            _ => {}
         }
     })
 }
@@ -118,7 +130,7 @@ fn frame() -> i32 {
         if std::mem::take(&mut a.shot) { a.events.push(Event::Screenshot { viewport_id: ViewportId::ROOT, user_data: Default::default(), image: Arc::new(a.painter.read_screen_rgba(px)) }); wait = 0; }
         for c in out.platform_output.commands { match c { OutputCommand::CopyText(t) => ask(format!("copy:{t}")), OutputCommand::OpenUrl(u) => ask(format!("url:{}", u.url)), _ => {} } }
         // While a finger is down, keep navigation responsive; idle rendering can sleep.
-        if a.finger.is_some() { wait = wait.min(16); }
+        if !a.touches.is_empty() { wait = wait.min(16); }
         wait + if a.ctx.wants_keyboard_input() { 1024 } else { 0 } + if a.app.stays() { 2048 } else { 0 }
     }))).unwrap_or_else(|p| {
         let message = p.downcast_ref::<String>().map(String::as_str)
