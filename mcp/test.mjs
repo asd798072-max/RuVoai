@@ -71,7 +71,7 @@ for (const [name, args] of [
   ["apply_cast", { name: "Cube", factor: 0.5 }],
   ["apply_skin", { name: "Cube", radius: 0.1, sides: 8, smooth: 1 }],
   ["apply_simple_deform", { name: "Cube", kind: "Twist", axis: 2, amount: 30 }],
-  ["apply_triangulate", {}],
+  ["apply_triangulate", { name: "Cube" }],
   ["apply_weld", { name: "Cube", distance: 0.001 }],
   ["face_extrude", { name: "Cube", side: "top", distance: 0.25 }],
   ["face_bevel", { name: "Cube", side: "top", width: 0.05 }],
