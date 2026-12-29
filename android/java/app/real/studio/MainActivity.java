@@ -1,6 +1,8 @@
 package app.real.studio;
 
 import android.app.Activity;
+import android.app.ActivityManager;
+import android.app.ApplicationExitInfo;
 import android.app.PendingIntent;
 import android.content.*;
 import android.database.Cursor;
@@ -33,6 +35,7 @@ public final class MainActivity extends Activity {
         scratch = new File(getCacheDir(), "scratch");
         File report = new File(new File(getFilesDir(), "settings"), "report.txt");
         reportModifiedAt = report.exists() ? report.lastModified() : 0L;
+        collectPreviousExit(report);
         Core.init(getApplicationContext(), new File(getFilesDir(), "settings").getPath(), projects.getPath(), scratch.getPath());
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         if (Build.VERSION.SDK_INT >= 28) {
@@ -44,6 +47,42 @@ public final class MainActivity extends Activity {
         setContentView(screen);
         screen.requestFocus();
     }
+    /**
+     * Android keeps a tombstone/exit record when the process dies outside Rust's panic hook
+     * (for example a native SIGSEGV). Collect it on the next launch so repeated hard crashes
+     * leave something useful in RuVoai's report instead of appearing completely silent.
+     */
+    private void collectPreviousExit(File report) {
+        if (Build.VERSION.SDK_INT < 30) return;
+        try {
+            ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
+            if (manager == null) return;
+            for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(getPackageName(), 0, 6)) {
+                if (info.getTimestamp() <= reportModifiedAt) continue;
+                StringBuilder details = new StringBuilder();
+                details.append("Previous process exit: ")
+                    .append(info.getDescription()).append("\\n")
+                    .append("Reason code: ").append(info.getReason()).append("\\n")
+                    .append("Status: ").append(info.getStatus()).append("\\n")
+                    .append("Timestamp: ").append(info.getTimestamp()).append("\\n");
+                try (InputStream trace = info.getTraceInputStream()) {
+                    if (trace != null) {
+                        ByteArrayOutputStream out = new ByteArrayOutputStream();
+                        byte[] buffer = new byte[4096];
+                        int n;
+                        while ((n = trace.read(buffer)) > 0 && out.size() < 48000) out.write(buffer, 0, n);
+                        if (out.size() > 0) details.append("\\nSystem trace:\\n").append(out.toString("UTF-8"));
+                    }
+                } catch (Exception ignored) { }
+                report.getParentFile().mkdirs();
+                try (FileOutputStream out = new FileOutputStream(report, true)) {
+                    out.write(("\\n\\n" + details + "\\n").getBytes("UTF-8"));
+                    out.flush();
+                }
+            }
+        } catch (Exception ignored) { }
+    }
+
     /** Hides the status and navigation bars. A swipe from the edge shows them for a moment. */
     private void immerse() {
         if (Build.VERSION.SDK_INT >= 30) {
