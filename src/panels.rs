@@ -390,7 +390,20 @@ impl Panels {
     }
 
     fn sculpt(&mut self, ui: &mut Ui, ed: &mut Editor, act: &mut Option<C>) {
-        head(ui, match ed.brush { Brush::Draw => "Draw", Brush::Clay => "Clay", Brush::Inflate => "Inflate", Brush::Crease => "Crease", Brush::Smooth => "Smooth", Brush::Flatten => "Flatten", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask" });
+        head(ui, match ed.brush {
+            Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay", Brush::Layer => "Layer",
+            Brush::Inflate => "Inflate", Brush::Crease => "Crease", Brush::Smooth => "Smooth",
+            Brush::Elastic => "Elastic", Brush::Flatten => "Flatten", Brush::Scrape => "Scrape",
+            Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask",
+        });
+        ComboBox::from_id_salt("sculpt-brush-choice").selected_text(format!("{:?}", ed.brush)).width(ui.available_width()).show_ui(ui, |ui| {
+            for (brush, name) in [
+                (Brush::Draw, "Draw"), (Brush::Sharp, "Sharp Draw"), (Brush::Clay, "Clay"),
+                (Brush::Layer, "Layer"), (Brush::Inflate, "Inflate"), (Brush::Crease, "Crease"),
+                (Brush::Smooth, "Smooth"), (Brush::Elastic, "Elastic Relax"), (Brush::Flatten, "Flatten"),
+                (Brush::Scrape, "Scrape"), (Brush::Pinch, "Pinch"), (Brush::Grab, "Grab"), (Brush::Mask, "Mask"),
+            ] { ui.selectable_value(&mut ed.brush, brush, name); }
+        });
         slide(ui, "Size", &mut ed.brush_r, 0.02..=3.0);
         slide(ui, "Strength", &mut ed.brush_s, 0.02..=1.0);
         ui.checkbox(&mut ed.sym, "Mirror across X");
