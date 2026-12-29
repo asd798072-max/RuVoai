@@ -21,6 +21,24 @@ assert.ok(r.isError && r.content[0].text.includes("isn't connected"));
 const w = await app(key, (q, w) => w.send(JSON.stringify({ id: q.id, ok: true, text: `${q.tool}:${JSON.stringify(q.args)}`, image: q.tool === "screenshot" ? "AAAA" : null })));
 r = await c.callTool({ name: "build", arguments: { steps: [{ op: "add" }] } });
 assert.equal(r.content[0].text, 'build:{"steps":[{"op":"add"}]}');
+for (const [name, args] of [
+  ["scene_stats", {}], ["selected_objects", {}], ["object_bounds", { name: "Cube" }],
+  ["inspect_materials", { name: "Cube" }], ["inspect_modifiers", { name: "Cube" }],
+  ["inspect_animation", {}], ["inspect_lights", {}], ["inspect_references", {}],
+  ["inspect_sounds", {}], ["inspect_scene_health", {}],
+  ["set_transform", { name: "Cube", position: [1, 2, 3] }],
+  ["set_material", { name: "Cube", roughness: 0.5 }],
+  ["duplicate_object", { name: "Cube" }], ["delete_object", { name: "Cube" }],
+  ["add_primitive", { shape: "Cube" }], ["add_modifier", { name: "Cube", modifier: "Bevel" }],
+  ["sculpt_mesh", { name: "Bust", shapes: [{ form: "Ball", at: [0, 0, 0], size: [1, 1, 1] }] }],
+  ["texture_object", { name: "Cube", preset: "Concrete" }],
+  ["boolean_objects", { object: "Cube", with: "Cutter", how: "subtract" }],
+  ["edit_faces", { name: "Cube", side: "top", action: "extrude", amount: 0.2 }],
+  ["add_light", { name: "Key", position: [0, 0, 3], light: "Point" }],
+]) {
+  const reply = await c.callTool({ name, arguments: args });
+  assert.equal(reply.content[0].text, `${name}:${JSON.stringify(args)}`);
+}
 r = await c.callTool({ name: "screenshot", arguments: {} });
 assert.equal(r.content[0].type, "image");
 await Promise.all(Array.from({ length: 20 }, async (_, i) => assert.equal((await c.callTool({ name: "get_scene", arguments: { i } })).content[0].text, `get_scene:{"i":${i}}`)));
