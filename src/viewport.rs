@@ -47,7 +47,11 @@ impl View {
             let rd = rd.clone();
             ui.painter().add(egui::PaintCallback { rect: r, callback: Arc::new(egui_glow::CallbackFn::new(move |info, p| {
                 let v = info.viewport_in_pixels();
-                rd.lock().unwrap().paint(p.gl(), &f, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], p.intermediate_fbo().or_else(|| unsafe { p.gl().get_parameter_framebuffer(egui_glow::glow::DRAW_FRAMEBUFFER_BINDING) }));
+                // A poisoned renderer mutex must not panic inside the GPU callback. Skip one
+                // frame and let the next frame recover instead of taking down the whole editor.
+                if let Ok(mut renderer) = rd.lock() {
+                    renderer.paint(p.gl(), &f, [v.left_px, v.from_bottom_px, v.width_px, v.height_px], p.intermediate_fbo().or_else(|| unsafe { p.gl().get_parameter_framebuffer(egui_glow::glow::DRAW_FRAMEBUFFER_BINDING) }));
+                }
             })) });
         }
         self.flare(ui, ed, r);
