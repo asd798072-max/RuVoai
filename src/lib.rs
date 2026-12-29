@@ -576,18 +576,29 @@ impl App {
         let (vfx, tools) = (self.ed.vfx, match self.ed.mode { Mode::Edit => "Mesh", _ => "Object" });
         let mut nav = |ui: &mut Ui| {
             let r = ui.max_rect();
-            let l = [(ph::PLUS, "Add", Sheet::Menu(if vfx { "Effects" } else { "Add" })), (ph::WRENCH, "Tools", Sheet::Menu(tools)), (ph::SLIDERS_HORIZONTAL, "Properties", Sheet::Props), (ph::EYE, "View", Sheet::Menu("View")), (ph::FOLDER_OPEN, "File", Sheet::Menu("File")), (ph::SQUARES_FOUR, "All", Sheet::Menu(ALL))];
+            let l = [
+                (ph::PLUS, "Add", Some(Sheet::Menu(if vfx { "Effects" } else { "Add" }))),
+                (ph::WRENCH, "Tools", Some(Sheet::Menu(tools))),
+                (ph::SLIDERS_HORIZONTAL, "Properties", Some(Sheet::Props)),
+                (ph::EYE, "View", Some(Sheet::Menu("View"))),
+                (ph::FOLDER_OPEN, "File", Some(Sheet::Menu("File"))),
+                (ph::SQUARES_FOUR, "All", Some(Sheet::Menu(ALL))),
+                (ph::PLUGS_CONNECTED, "AI", None),
+            ];
             let k = l.len() as f32;
             let z = if side { vec2(r.width(), r.height() / k) } else { vec2(r.width() / k, r.height()) };
             for (i, (g, n, s)) in l.into_iter().enumerate() {
                 let q = Rect::from_min_size(r.min + if side { vec2(0.0, i as f32 * z.y) } else { vec2(i as f32 * z.x, 0.0) }, z);
                 let p = ui.interact(q, ui.id().with(n), Sense::click());
                 p.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, n));
-                let on = self.sheet == Some(s);
+                let on = if n == "AI" { self.link_open } else { s.is_some_and(|sheet| self.sheet == Some(sheet)) };
                 let col = if on { Color32::WHITE } else { DIM };
                 glyph(ui.painter(), q.center() - vec2(0.0, 9.0), g, 22.0, col);
                 ui.painter().text(q.center() + vec2(0.0, 15.0), Align2::CENTER_CENTER, n, font(11.5), col);
-                if p.clicked() { self.sheet = if on { None } else { Some(s) }; }
+                if p.clicked() {
+                    if n == "AI" { self.link_open = !self.link_open; self.sheet = None; }
+                    else if let Some(sheet) = s { self.sheet = if on { None } else { Some(sheet) }; }
+                }
             }
         };
         if side {
