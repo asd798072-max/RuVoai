@@ -860,8 +860,9 @@ impl Editor {
         // can otherwise jump over vertices and leave dotted or broken sculpt marks.
         let from = s.last;
         let distance = from.distance(c);
-        let spacing = (r * 0.22).max(0.006);
-        let samples = ((distance / spacing).ceil() as usize).clamp(1, 128);
+        let spacing = (r * 0.35).max(0.008);
+        // Bound the work per frame on phones with dense meshes.
+        let samples = ((distance / spacing).ceil() as usize).clamp(1, 24);
         for sample in 1..=samples {
             let at = from.lerp(c, sample as f32 / samples as f32);
             dab(mesh, &mut s, &mut self.mask, br, at, r, st, invert, sym);
