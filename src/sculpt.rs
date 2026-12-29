@@ -145,3 +145,44 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
 pub fn refresh(m: &Mesh, st: &mut Stroke) {
     st.nrm = m.vertex_normals();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn plane() -> Mesh {
+        let mut m = Mesh::default();
+        m.pos = vec![
+            Vec3::new(-1.0, -1.0, 0.0),
+            Vec3::new( 1.0, -1.0, 0.0),
+            Vec3::new( 1.0,  1.0, 0.0),
+            Vec3::new(-1.0,  1.0, 0.0),
+        ];
+        m.face(&[0, 1, 2, 3]);
+        m
+    }
+
+    #[test]
+    fn every_sculpt_brush_keeps_mesh_finite() {
+        assert_eq!(Brush::ALL.len(), 13);
+        for brush in Brush::ALL {
+            let mut mesh = plane();
+            let mut mask = vec![0.0; mesh.pos.len()];
+            let mut stroke = Stroke::new(&mesh, Vec3::ZERO);
+            dab(&mut mesh, &mut stroke, &mut mask, brush, Vec3::ZERO, 3.0, 0.5, false, true);
+            refresh(&mesh, &mut stroke);
+            assert!(mesh.pos.iter().all(|p| p.is_finite()), "brush {brush:?} made a non-finite vertex");
+            assert!(mask.iter().all(|m| m.is_finite() && (0.0..=1.0).contains(m)), "brush {brush:?} made an invalid mask");
+        }
+    }
+
+    #[test]
+    fn invalid_brush_input_does_not_change_mesh() {
+        let mut mesh = plane();
+        let before = mesh.clone();
+        let mut mask = vec![0.0; mesh.pos.len()];
+        let mut stroke = Stroke::new(&mesh, Vec3::ZERO);
+        dab(&mut mesh, &mut stroke, &mut mask, Brush::Draw, Vec3::splat(f32::NAN), 1.0, 0.5, false, true);
+        assert_eq!(mesh, before);
+    }
+}
