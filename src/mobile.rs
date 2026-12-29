@@ -8,6 +8,7 @@ use std::{cell::RefCell, ffi::c_void, path::PathBuf, sync::{Arc, Mutex}, time::I
 /// Things only the shell can do, in order.
 static ASKS: Mutex<Vec<String>> = Mutex::new(vec![]);
 pub fn ask(s: String) { ASKS.lock().unwrap().push(s); }
+pub fn next_ask() -> Option<String> { let mut q = ASKS.lock().ok()?; if q.is_empty() { None } else { Some(q.remove(0)) } }
 
 struct Host { ctx: Context, painter: egui_glow::Painter, gl: Arc<glow::Context>, app: App, events: Vec<Event>, finger: Option<u64>, touches: std::collections::BTreeMap<u64, Pos2>, failures: u8, t0: Instant, size: [f32; 2], scale: f32, inset: [f32; 4], shot: bool }
 thread_local! { static HOST: RefCell<Option<Host>> = const { RefCell::new(None) }; }
@@ -184,6 +185,9 @@ pub fn stills(p: &std::path::Path, most: usize, fps: f32, side: u32) -> Option<c
     let _ = std::fs::remove_dir_all(&d);
     (every > 0.0 && !frames.is_empty()).then_some(crate::video::Clip { frames, every })
 }
+#[cfg(target_os = "android")]
+fn os_stills(_: &str, _: &str, _: i32, _: f32, _: i32) -> f32 { 0.0 }
+
 #[cfg(target_os = "ios")]
 fn os_stills(p: &str, d: &str, most: i32, fps: f32, side: i32) -> f32 {
     use std::ffi::{c_char, CString};
