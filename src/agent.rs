@@ -224,6 +224,54 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
             let degenerate = o.mesh.faces.iter().filter(|f| f.v.len()<3 || o.mesh.face_normal_raw(f).length_squared()<1e-12).count();
             Ok(Out::Text(json!({"object":o.name,"faces":o.mesh.faces.len(),"degenerate_faces":degenerate,"valid_faces":o.mesh.faces.len().saturating_sub(degenerate)}).to_string()))
         }
+        "inspect_mesh_quality" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let m = &o.mesh;
+            let invalid_positions = m.pos.iter().filter(|p| !p.is_finite()).count();
+            let mut invalid_indices = 0usize;
+            let mut degenerate_faces = 0usize;
+            let mut used = vec![false; m.pos.len()];
+            for face in &m.faces {
+                if face.v.len() < 3 { degenerate_faces += 1; }
+                let mut valid = true;
+                for &index in &face.v {
+                    if let Some(slot) = used.get_mut(index as usize) { *slot = true; }
+                    else { invalid_indices += 1; valid = false; }
+                }
+                if !valid || face.v.len() < 3 { continue; }
+                let Some(&first) = face.v.first().and_then(|i| m.pos.get(*i as usize)) else { continue; };
+                if !first.is_finite() { degenerate_faces += 1; continue; }
+                let mut area2 = 0.0f32;
+                for pair in face.v[1..].windows(2) {
+                    let Some(&b) = m.pos.get(pair[0] as usize) else { continue; };
+                    let Some(&c) = m.pos.get(pair[1] as usize) else { continue; };
+                    if !b.is_finite() || !c.is_finite() { continue; }
+                    area2 += (b - first).cross(c - first).length();
+                }
+                if !area2.is_finite() || area2 <= 1e-12 { degenerate_faces += 1; }
+            }
+            let edges = m.edge_faces();
+            let boundary_edges = edges.values().filter(|faces| faces.len() == 1).count();
+            let non_manifold_edges = edges.values().filter(|faces| faces.len() != 2).count();
+            let zero_length_edges = edges.keys().filter(|edge| {
+                match (m.pos.get(edge[0] as usize), m.pos.get(edge[1] as usize)) {
+                    (Some(a), Some(b)) => a.is_finite() && b.is_finite() && a.distance_squared(*b) <= 1e-12,
+                    _ => false,
+                }
+            }).count();
+            let isolated_vertices = used.iter().filter(|used| !**used).count();
+            let quality_ok = invalid_positions == 0 && invalid_indices == 0 && degenerate_faces == 0
+                && non_manifold_edges == 0 && isolated_vertices == 0 && zero_length_edges == 0;
+            Ok(Out::Text(json!({
+                "object": o.name, "vertices": m.pos.len(), "faces": m.faces.len(), "edges": edges.len(),
+                "invalid_vertex_positions": invalid_positions, "invalid_face_indices": invalid_indices,
+                "degenerate_faces": degenerate_faces, "boundary_edges": boundary_edges,
+                "non_manifold_edges": non_manifold_edges, "isolated_vertices": isolated_vertices,
+                "zero_length_edges": zero_length_edges, "closed_manifold": !edges.is_empty() && non_manifold_edges == 0 && boundary_edges == 0,
+                "quality_ok": quality_ok
+            }).to_string()))
+        }
         "inspect_mesh_vertex_density" => {
             let id = find(ed, &args["name"].as_str().map(str::to_string))?;
             let o = ed.scene.get(id).ok_or("Object disappeared")?;
