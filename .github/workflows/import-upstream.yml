@@ -1,0 +1,34 @@
+name: Import RuForma source into RuVoai
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  import:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out RuVoai
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Import upstream source
+        run: |
+          git clone --depth 1 https://github.com/imnotnathan99-dev/RuForma-Studio.git /tmp/ruforma
+          rsync -a --exclude='/.git/' --exclude='/README.md' /tmp/ruforma/ ./
+
+      - name: Commit imported source to main
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          if git diff --cached --quiet; then
+            echo "No source changes to import."
+          else
+            git commit -m "Import RuForma Studio source as RuVoai foundation"
+            git push origin HEAD:main
+          fi
