@@ -5,7 +5,7 @@ use tungstenite::{client::IntoClientRequest, http::HeaderValue, Error, Message};
 pub struct Ask { pub id: String, pub tool: String, pub args: serde_json::Value, /// Which AI is asking, as it calls itself.
     pub from: String, pub at: Instant, /// A file that came with it.
     pub blob: Vec<u8> }
-/// Where RuForma Studio connects unless the user runs a Worker of their own.
+/// Default address for the RuVoai MCP Worker; users can provide their own Worker.
 pub const HOST: &str = "real-mcp.dev";
 /// The everyday name of an AI, from the name its connector gives. It is only a claim, so the private link is what keeps others out.
 pub fn who(s: &str) -> String {
@@ -73,7 +73,7 @@ fn session(host: &str, key: &str, asks: &Sender<Ask>, out: &Receiver<String>, st
     // Another library may have set this already, which is just as good.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (mut ws, _) = tungstenite::client_tls(rq, tcp).map_err(|e| match e { tungstenite::HandshakeError::Failure(Error::Http(r)) if r.status() == 404 => "The Worker didn't accept this key. Is it RuForma Studio's Worker?".to_string(), tungstenite::HandshakeError::Failure(Error::Http(r)) => format!("The Worker answered with an error ({})", r.status().as_u16()), _ => "Couldn't connect securely to the Worker".into() })?;
+    let (mut ws, _) = tungstenite::client_tls(rq, tcp).map_err(|e| match e { tungstenite::HandshakeError::Failure(Error::Http(r)) if r.status() == 404 => "The Worker didn't accept this key. Is it the RuVoai MCP Worker?".to_string(), tungstenite::HandshakeError::Failure(Error::Http(r)) => format!("The Worker answered with an error ({})", r.status().as_u16()), _ => "Couldn't connect securely to the Worker".into() })?;
     // Set on the very socket that is read: on Windows a clone keeps a time limit of its own, and replies would wait
     // for the next request to come in.
     let sock = match ws.get_ref() { tungstenite::stream::MaybeTlsStream::Plain(s) => s, tungstenite::stream::MaybeTlsStream::Rustls(s) => s.get_ref(), _ => return Err("This connection isn't supported".into()) };
@@ -112,7 +112,7 @@ mod t {
     #[test]
     fn addresses() {
         use super::base;
-        assert_eq!(base(" https://RuForma Studio-MCP.me.workers.dev/mcp/x ").unwrap(), "wss://real-mcp.me.workers.dev");
+        assert_eq!(base(" https://ruvoai-mcp.me.workers.dev/mcp/x ").unwrap(), "wss://ruvoai-mcp.me.workers.dev");
         assert_eq!(base("localhost:8787").unwrap(), "ws://localhost:8787");
         assert_eq!(base("http://evil.example").unwrap(), "wss://evil.example");
         for bad in ["", "workers", "a b.dev", "x@y.dev"] { assert!(base(bad).is_err(), "{bad}"); }
