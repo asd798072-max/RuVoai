@@ -19,7 +19,7 @@ struct Step {
     text: Option<String>, vertices: Vec<Vec3>, points: Vec<glam::Vec2>, radius: Option<f32>, far_only: bool, faces: Vec<Vec<u32>>,
     position: Option<Vec3>, rotation: Option<Vec3>, size: Option<Vec3>,
     color: Option<String>, metallic: Option<f32>, roughness: Option<f32>, glow: Option<f32>, opacity: Option<f32>, smooth: Option<bool>, visible: Option<bool>,
-    side: Option<String>, action: Option<String>, amount: Option<f32>,
+    side: Option<String>, action: Option<String>, amount: Option<f32>, depth: Option<f32>,
     modifier: Option<String>, settings: Option<serde_json::Map<String, Value>>,
     with: Option<String>, how: Option<String>,
     preset: Option<String>, layers: Vec<serde_json::Map<String, Value>>, length: Option<f32>, scale: Option<f32>,
@@ -396,7 +396,7 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "add_solidify" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Solidify","settings":{"thickness":args["thickness"]}}), args, "Solidify"),
         "add_wireframe" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Wireframe","settings":{"thickness":args["thickness"]}}), args, "Wireframe"),
         "add_decimate" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Decimate","settings":{"ratio":args["ratio"]}}), args, "Decimate"),
-        "add_displace" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Displace","settings":{"strength":args["strength"],"scale":args["scale"],"seed":args["seed"]}}), args, "Displace"),
+        "add_displace" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Displace","settings":{"strength":args["strength"],"scale":args["scale"],"seed":args["seed"].as_u64().unwrap_or(1)}}), args, "Displace"),
         "add_screw" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Screw","settings":{"steps":args["steps"],"angle":args["angle"],"height":args["height"]}}), args, "Screw"),
         "add_radial_array" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"RadialArray","settings":{"count":args["count"],"axis":args["axis"],"angle":args["angle"]}}), args, "Radial array"),
         "add_lathe" => one(ed, json!({"op":"lathe","name":args["name"],"points":args["profile"],"segments":args["segments"],"color":args["color"]}), args, "Lathe"),
@@ -1287,7 +1287,7 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
                     for i in &v { let p = &mut k.pos[*i as usize]; *p = c + (*p - c) * amt; }
                     true
                 }
-                Some("inset") => ed.run(Op::Inset { w: amt.max(0.0), depth: 0.0, each: false }),
+                Some("inset") => ed.run(Op::Inset { w: amt.max(0.0), depth: s.depth.unwrap_or(0.0).clamp(-1e4, 1e4), each: false }),
                 Some("bevel") => ed.run(Op::Bevel { w: amt.max(0.0), segs: 3, profile: 0.5 }),
                 Some("subdivide") => { if f.len() > 50_000 { return Err("that object is already very detailed".into()); } ed.run(Op::Subdivide { n: 1, smooth: 0.0 }) }
                 Some("delete") => { ed.delete_elems(ops::SelMode::Face); true }
