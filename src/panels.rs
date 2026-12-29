@@ -280,6 +280,21 @@ impl Panels {
 
     fn mods(&mut self, ui: &mut Ui, ed: &mut Editor, o: &mut Object) -> Option<&'static str> {
         let mut ch = None;
+        head(ui, "Shell & cavities");
+        ui.horizontal(|ui| {
+            if btn(ui, "Create shell").on_hover_text("Add editable wall thickness to an open or thin surface").clicked() {
+                let (a, b) = o.mesh.bounds();
+                let thickness = ((b - a).max_element() * 0.02).clamp(0.001, 0.25);
+                o.mods.push(Modifier { on: true, m: Mod::Solidify { thickness, offset: -1.0 } });
+                ch = Some("Add Shell");
+            }
+            if btn(ui, "Boolean cut").on_hover_text("Add a subtractive cutter. Choose its object below.").clicked() {
+                o.mods.push(Modifier { on: true, m: Mod::Boolean { op: BoolOp::Difference, target: None } });
+                ch = Some("Add Boolean Cut");
+            }
+        });
+        ui.add(Label::new(RichText::new("Shell adds real thickness. Boolean cut subtracts another mesh to make holes, channels and recessed cavities. Both stay editable until applied.").color(DIM).small()).wrap());
+        ui.add_space(5.0);
         ui.menu_button(RichText::new(format!("{}  Add modifier", ph::PLUS)), |ui| { ui.set_min_width(190.0); ui.spacing_mut().item_spacing.y = 0.0; for m in Mod::all() { if pick(ui, mod_icon(&m), m.name()).clicked() { let mut m = m; if let Mod::Bevel { width, .. } = &mut m { let (a, b) = o.mesh.bounds(); *width = (b - a).max_element() * 0.04; } o.mods.push(Modifier { on: true, m }); ch = Some("Add Modifier"); ui.close_menu(); } } });
         if o.mods.is_empty() { ui.add_space(6.0); ui.add(Label::new(RichText::new("Modifiers change the shape without touching the original mesh. You can edit or remove them any time.").color(DIM)).wrap()); }
         let n = o.mods.len();
@@ -404,12 +419,13 @@ impl Panels {
                 (Brush::Scrape, "Scrape"), (Brush::Pinch, "Pinch"), (Brush::Grab, "Grab"), (Brush::Mask, "Mask"),
             ] { ui.selectable_value(&mut ed.brush, brush, name); }
         });
-        slide(ui, "Size", &mut ed.brush_r, 0.02..=3.0);
+        head(ui, "Brush settings");
+        slide(ui, "Radius", &mut ed.brush_r, 0.02..=3.0);
         slide(ui, "Strength", &mut ed.brush_s, 0.02..=1.0);
-        ui.checkbox(&mut ed.sym, "Mirror across X");
+        ui.checkbox(&mut ed.sym, "X-axis symmetry");
         ui.add_space(4.0);
-        ui.add(Label::new(RichText::new("Hold Ctrl to push in, Shift to smooth. Drag outside the model to look around.").color(DIM)).wrap());
-        head(ui, "Mask");
+        ui.add(Label::new(RichText::new("Ctrl reverses the brush. Shift smooths while sculpting. Drag outside the mesh to orbit the view. For deep openings and enclosed cavities, use Boolean Cut in Modifiers.").color(DIM)).wrap());
+        head(ui, "Masking");
         ui.horizontal(|ui| { if btn(ui, "Clear").clicked() { *act = Some(C::None); } if btn(ui, "Invert").clicked() { *act = Some(C::Invert); } });
         head(ui, "Detail");
         let n = ed.active().map(|o| o.mesh.pos.len()).unwrap_or(0);
