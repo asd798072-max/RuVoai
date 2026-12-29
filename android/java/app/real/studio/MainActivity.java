@@ -61,22 +61,22 @@ public final class MainActivity extends Activity {
                 if (info.getTimestamp() <= reportModifiedAt) continue;
                 StringBuilder details = new StringBuilder();
                 details.append("Previous process exit: ")
-                    .append(info.getDescription()).append("\\n")
-                    .append("Reason code: ").append(info.getReason()).append("\\n")
-                    .append("Status: ").append(info.getStatus()).append("\\n")
-                    .append("Timestamp: ").append(info.getTimestamp()).append("\\n");
+                    .append(info.getDescription()).append("\n")
+                    .append("Reason code: ").append(info.getReason()).append("\n")
+                    .append("Status: ").append(info.getStatus()).append("\n")
+                    .append("Timestamp: ").append(info.getTimestamp()).append("\n");
                 try (InputStream trace = info.getTraceInputStream()) {
                     if (trace != null) {
                         ByteArrayOutputStream out = new ByteArrayOutputStream();
                         byte[] buffer = new byte[4096];
                         int n;
                         while ((n = trace.read(buffer)) > 0 && out.size() < 48000) out.write(buffer, 0, n);
-                        if (out.size() > 0) details.append("\\nSystem trace:\\n").append(out.toString("UTF-8"));
+                        if (out.size() > 0) details.append("\nSystem trace:\n").append(out.toString("UTF-8"));
                     }
                 } catch (Exception ignored) { }
                 report.getParentFile().mkdirs();
                 try (FileOutputStream out = new FileOutputStream(report, true)) {
-                    out.write(("\\n\\n" + details + "\\n").getBytes("UTF-8"));
+                    out.write(("\n\n" + details + "\n").getBytes("UTF-8"));
                     out.flush();
                 }
             }
