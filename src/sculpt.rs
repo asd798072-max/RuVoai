@@ -11,12 +11,23 @@ impl Brush {
 pub struct Stroke {
     pub nb: Vec<SmallVec<[u32; 6]>>,
     pub nrm: Vec<Vec3>,
+    /// Vertices on open or non-manifold edges are protected from smoothing shrinkage.
+    pub boundary: Vec<bool>,
     /// Grab: vertices caught at the start, per mirrored side.
     pub grabbed: Vec<(u32, f32, Vec3)>,
     pub start: Vec3,
 }
 impl Stroke {
-    pub fn new(m: &Mesh, start: Vec3) -> Self { Stroke { nb: m.neighbors(), nrm: m.vertex_normals(), grabbed: vec![], start } }
+    pub fn new(m: &Mesh, start: Vec3) -> Self {
+        let mut boundary = vec![false; m.pos.len()];
+        for (edge, faces) in m.edge_faces() {
+            if faces.len() != 2 {
+                boundary[edge[0] as usize] = true;
+                boundary[edge[1] as usize] = true;
+            }
+        }
+        Stroke { nb: m.neighbors(), nrm: m.vertex_normals(), boundary, grabbed: vec![], start }
+    }
 }
 fn falloff(d: f32) -> f32 { let t = 1.0 - d.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
 
@@ -79,6 +90,11 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
             hit.iter().map(|(i, _)| {
                 let neighbors = st.nb.get(*i)?;
                 if neighbors.is_empty() { return None; }
+                // Keep open borders and non-manifold seams stable. Ordinary Laplacian
+                // smoothing pulls these vertices inward and visibly shrinks thin shells.
+                if st.boundary.get(*i).copied().unwrap_or(false) {
+                    return Some(m.pos[*i]);
+                }
                 let mut sum = Vec3::ZERO;
                 let mut count = 0usize;
                 for index in neighbors {
@@ -117,5 +133,7 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
         }
     }
 }
-/// Refresh normals after a dab.
-pub fn refresh(m: &Mesh, st: &mut Stroke) { st.nrm = m.vertex_normals(); }
+/// Refresh the geometric frame after a dab without rebuilding the topology cache.
+pub fn refresh(m: &Mesh, st: &mut Stroke) {
+    st.nrm = m.vertex_normals();
+}
