@@ -10,7 +10,6 @@ on:
 
 permissions:
   contents: write
-  workflows: write
 
 jobs:
   import:
@@ -25,7 +24,7 @@ jobs:
       - name: Import upstream source
         run: |
           git clone --depth 1 https://github.com/imnotnathan99-dev/RuForma-Studio.git /tmp/ruforma
-          rsync -a --exclude='/.git/' --exclude='/README.md' /tmp/ruforma/ ./
+          rsync -a --exclude='/.git/' --exclude='/.github/' --exclude='/README.md' /tmp/ruforma/ ./
 
       - name: Commit imported source to main
         run: |
