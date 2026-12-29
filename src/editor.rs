@@ -856,7 +856,17 @@ impl Editor {
         let o = self.scene.get_mut(id).unwrap();
         o.prim = None;
         let mesh = Arc::make_mut(&mut o.mesh);
-        dab(mesh, &mut s, &mut self.mask, br, c, r, st, invert, sym);
+        // Resample the stroke at a fraction of the brush radius. Fast finger movement
+        // can otherwise jump over vertices and leave dotted or broken sculpt marks.
+        let from = s.last;
+        let distance = from.distance(c);
+        let spacing = (r * 0.22).max(0.006);
+        let samples = ((distance / spacing).ceil() as usize).clamp(1, 128);
+        for sample in 1..=samples {
+            let at = from.lerp(c, sample as f32 / samples as f32);
+            dab(mesh, &mut s, &mut self.mask, br, at, r, st, invert, sym);
+        }
+        s.last = c;
         refresh(mesh, &mut s);
         self.stroke = Some(s);
         self.mask_ver += 1;
