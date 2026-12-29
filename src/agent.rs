@@ -202,6 +202,60 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
             let scene = ed.scene.resting();
             Ok(Out::Text(json!({"lighting":scene.sky,"animation":{"length_frames":scene.clip.length,"length_seconds":scene.clip.length as f32 / crate::anim::FPS,"looped":scene.clip.looped},"object_count":scene.objects.len()}).to_string()))
         }
+        "inspect_effects" => {
+            let scene = ed.scene.resting();
+            let effects: Vec<Value> = scene.objects.iter().filter_map(|o| o.fx.as_ref().map(|fx| json!({"name":o.name,"position":o.pos.to_array(),"rotation":o.rot.to_array(),"scale":o.even(),"visible":o.visible,"effect":fx}))).collect();
+            Ok(Out::Text(json!({"count":effects.len(),"effects":effects}).to_string()))
+        }
+        "inspect_transforms" => {
+            let scene: Value = serde_json::from_str(&describe(ed)).map_err(|e| e.to_string())?;
+            let objects = scene["objects"].as_array().ok_or("Scene object list is unavailable")?;
+            let name = args["name"].as_str();
+            let transforms: Vec<Value> = objects.iter().filter(|o| name.is_none_or(|n| o["name"].as_str().is_some_and(|v| v.eq_ignore_ascii_case(n))))
+                .map(|o| json!({"name":o["name"],"position":o["position"],"rotation":o["rotation"],"size":o["size"],"selected":o["selected"]})).collect();
+            Ok(Out::Text(json!({"count":transforms.len(),"transforms":transforms}).to_string()))
+        }
+        "inspect_object_geometry" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let (lo, hi) = o.mesh.bounds();
+            Ok(Out::Text(json!({"name":o.name,"vertices":o.mesh.pos.len(),"faces":o.mesh.faces.len(),"triangles":o.mesh.tri_count(),"local_min":lo.to_array(),"local_max":hi.to_array(),"modifiers":o.mods.len(),"has_skin":o.skin.is_some()}).to_string()))
+        }
+        "inspect_mesh_edges" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let edges = o.mesh.edge_faces();
+            let boundary: Vec<_> = edges.iter().filter(|(_, f)| f.len() == 1).map(|(e,_)| *e).take(500).collect();
+            let nonmanifold: Vec<_> = edges.iter().filter(|(_, f)| f.len() != 2).map(|(e,_)| *e).take(500).collect();
+            Ok(Out::Text(json!({"object":o.name,"edge_count":edges.len(),"boundary_count":boundary.len(),"non_manifold_count":nonmanifold.len(),"boundary_edges_sample":boundary,"non_manifold_edges_sample":nonmanifold}).to_string()))
+        }
+        "inspect_scene_bounds" => {
+            let scene = ed.scene.resting();
+            let bounds = scene.bounds(&|o| o.visible && !o.soft());
+            Ok(Out::Text(json!({"bounds":bounds.map(|(a,b)| json!({"min":a.to_array(),"max":b.to_array(),"size":(b-a).to_array(),"center":((a+b)*0.5).to_array()}))}).to_string()))
+        }
+        "inspect_material_summary" => {
+            let scene = ed.scene.resting();
+            let rows: Vec<Value> = scene.objects.iter().map(|o| json!({"object":o.name,"slots":o.mats.len(),"materials":o.mats.iter().enumerate().map(|(i,m)| json!({"slot":i,"color":hex([m.color[0],m.color[1],m.color[2]]),"metallic":m.metallic,"roughness":m.roughness,"texture":m.tex.as_ref().map(|t| &t.name)})).collect::<Vec<_>>()})).collect();
+            Ok(Out::Text(json!({"objects":rows.len(),"materials":rows}).to_string()))
+        }
+        "inspect_animation_summary" => {
+            let scene = ed.scene.resting();
+            let keys: usize = scene.objects.iter().map(|o| o.keys.len()).sum();
+            Ok(Out::Text(json!({"animated":scene.animated(),"object_count":scene.objects.iter().filter(|o| !o.keys.is_empty()).count(),"key_count":keys,"frames":scene.clip.length,"seconds":scene.clip.length as f32 / crate::anim::FPS,"looped":scene.clip.looped}).to_string()))
+        }
+        "inspect_selection_bounds" => {
+            let scene = ed.scene.resting();
+            let bounds = scene.bounds(&|o| ed.sel.contains(&o.id) && o.visible && !o.soft());
+            Ok(Out::Text(json!({"selected_count":ed.sel.len(),"bounds":bounds.map(|(a,b)| json!({"min":a.to_array(),"max":b.to_array(),"size":(b-a).to_array(),"center":((a+b)*0.5).to_array()}))}).to_string()))
+        }
+        "inspect_triangle_budget" => {
+            let scene = ed.scene.resting();
+            let mut rows: Vec<Value> = scene.objects.iter().filter(|o| !o.soft()).map(|o| json!({"name":o.name,"base_triangles":o.mesh.tri_count(),"vertices":o.mesh.pos.len(),"modifiers":o.mods.len()})).collect();
+            rows.sort_by_key(|v| std::cmp::Reverse(v["base_triangles"].as_u64().unwrap_or(0)));
+            let total: u64 = rows.iter().map(|v| v["base_triangles"].as_u64().unwrap_or(0)).sum();
+            Ok(Out::Text(json!({"base_triangle_total":total,"objects":rows}).to_string()))
+        }
         "get_scene" => Ok(Out::Text(describe(ed))),
         "set_transform" => one(ed, json!({"op":"edit","object":args["name"],"position":args["position"],"rotation":args["rotation"],"size":args["size"]}), args, "Transform"),
         "set_material" => one(ed, json!({"op":"edit","object":args["name"],"color":args["color"],"metallic":args["metallic"],"roughness":args["roughness"],"opacity":args["opacity"],"glow":args["glow"]}), args, "Material"),
@@ -220,6 +274,16 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "add_effect" => one(ed, json!({"op":"effect","name":args["name"],"position":args["position"],"preset":args["preset"],"layers":args["layers"],"length":args["length"],"scale":args["scale"]}), args, "Effect"),
         "set_scene_lighting" => one(ed, json!({"op":"lighting","time_of_day":args["time_of_day"],"sun":args["sun"],"shadows":args["shadows"],"baseplate":args["baseplate"]}), args, "Lighting"),
         "add_text" => one(ed, json!({"op":"text","name":args["name"],"text":args["text"],"position":args["position"],"size":args["size"],"color":args["color"]}), args, "Text"),
+        "move_object" => one(ed, json!({"op":"edit","object":args["name"],"position":args["position"]}), args, "Move"),
+        "rotate_object" => one(ed, json!({"op":"edit","object":args["name"],"rotation":args["rotation"]}), args, "Rotate"),
+        "scale_object" => one(ed, json!({"op":"edit","object":args["name"],"size":args["size"]}), args, "Scale"),
+        "hide_object" => one(ed, json!({"op":"edit","object":args["name"],"visible":false}), args, "Hide"),
+        "show_object" => one(ed, json!({"op":"edit","object":args["name"],"visible":true}), args, "Show"),
+        "apply_bevel" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Bevel","settings":{"width":args["width"],"segs":args["segments"]}}), args, "Bevel"),
+        "apply_subdivision" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Subsurf","settings":{"levels":args["levels"]}}), args, "Subdivision"),
+        "apply_mirror" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Mirror","settings":{"axis":args["axis"]}}), args, "Mirror"),
+        "apply_remesh" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Remesh","settings":{"res":args["resolution"]}}), args, "Remesh"),
+        "apply_smooth" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Smooth","settings":{"factor":args["factor"],"iters":args["iterations"]}}), args, "Smooth"),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "screenshot" => {
             use std::f32::consts::{FRAC_PI_2 as Q, PI};
