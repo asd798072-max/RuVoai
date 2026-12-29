@@ -129,8 +129,9 @@ fn frame() -> i32 {
         }
         if std::mem::take(&mut a.shot) { a.events.push(Event::Screenshot { viewport_id: ViewportId::ROOT, user_data: Default::default(), image: Arc::new(a.painter.read_screen_rgba(px)) }); wait = 0; }
         for c in out.platform_output.commands { match c { OutputCommand::CopyText(t) => ask(format!("copy:{t}")), OutputCommand::OpenUrl(u) => ask(format!("url:{}", u.url)), _ => {} } }
-        // While a finger is down, keep navigation responsive; idle rendering can sleep.
-        if !a.touches.is_empty() { wait = wait.min(16); }
+        // Do not impose an artificial 16 ms (about 62 FPS) ceiling while interacting.
+        // requestRender is then driven by Android's display scheduler; idle frames still sleep.
+        if !a.touches.is_empty() { wait = 0; }
         wait + if a.ctx.wants_keyboard_input() { 1024 } else { 0 } + if a.app.stays() { 2048 } else { 0 }
     }))).unwrap_or_else(|p| {
         let message = p.downcast_ref::<String>().map(String::as_str)
