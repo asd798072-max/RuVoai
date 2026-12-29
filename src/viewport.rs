@@ -381,7 +381,7 @@ impl View {
                     let d = (p - c) / (rad - 14.0);
                     let d = if d.length() > 1.0 { d.normalized() } else { d };
                     // A small dead zone prevents touch jitter from slowly moving the camera.
-                    self.stick = if d.length() < 0.09 { V2::ZERO } else { d };
+                    self.stick = if d.length() < 0.09 { V2::ZERO } else { V2::new(d.x, d.y) };
                 }
             } else {
                 // Release smoothly instead of snapping, so touch navigation feels continuous.
