@@ -100,7 +100,13 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                 for index in neighbors {
                     if let Some(p) = m.pos.get(*index as usize) { sum += *p; count += 1; }
                 }
-                (count > 0).then(|| sum / count as f32)
+                if count == 0 { return None; }
+                // Tangential relaxation smooths uneven vertex spacing while retaining
+                // the surface's normal position, avoiding plain Laplacian shrinkage.
+                let average = sum / count as f32;
+                let normal = st.nrm.get(*i).copied().unwrap_or(Vec3::Z).normalize_or(Vec3::Z);
+                let delta = average - m.pos[*i];
+                Some(m.pos[*i] + delta - normal * delta.dot(normal))
             }).collect()
         } else { vec![] };
 
