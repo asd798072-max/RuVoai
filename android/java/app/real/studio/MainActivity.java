@@ -49,7 +49,7 @@ public final class MainActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) immerse(); }
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("giving", giving); }
-    /** An AI may go on building once RuForma Studio is off the screen. Set by the drawing thread. */
+    /** An AI may go on building once RuVoai is off the screen. Set by the drawing thread. */
     private volatile boolean stay;
     private boolean away;
     private final Handler hands = new Handler(Looper.getMainLooper());
@@ -218,7 +218,7 @@ public final class MainActivity extends Activity {
             for (String q; (q = Core.ask()) != null; ) { final String s = q; main.post(() -> MainActivity.this.ask(s)); }
             if (((f & 2048) != 0) != stay) {
                 stay = !stay;
-                // Android shows that RuForma Studio is working in the background only if it may send notifications.
+                // Android shows that RuVoai is working in the background only if it may send notifications.
                 if (stay && Build.VERSION.SDK_INT >= 33) main.post(() -> { if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 9); });
             }
             boolean want = (f & 1024) != 0;
