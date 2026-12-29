@@ -23,12 +23,16 @@ public final class MainActivity extends Activity {
     private File projects, scratch;
     /** Finished file waiting for a place to go. */
     private String giving;
+    private long reportModifiedAt;
+    private boolean reportDialogShown;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (b != null) giving = b.getString("giving");
         projects = new File(getFilesDir(), "projects");
         scratch = new File(getCacheDir(), "scratch");
+        File report = new File(new File(getFilesDir(), "settings"), "report.txt");
+        reportModifiedAt = report.exists() ? report.lastModified() : 0L;
         Core.init(getApplicationContext(), new File(getFilesDir(), "settings").getPath(), projects.getPath(), scratch.getPath());
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         if (Build.VERSION.SDK_INT >= 28) {
@@ -215,6 +219,7 @@ public final class MainActivity extends Activity {
         @Override public void onSurfaceChanged(GL10 gl, int a, int c) { post(() -> { w = a; h = c; size(); }); Core.resize(a, c, getResources().getDisplayMetrics().density, l, t, r, b); }
         @Override public void onDrawFrame(GL10 gl) {
             int f = Core.frame();
+            checkCrashReport();
             for (String q; (q = Core.ask()) != null; ) { final String s = q; main.post(() -> MainActivity.this.ask(s)); }
             if (((f & 2048) != 0) != stay) {
                 stay = !stay;
@@ -226,6 +231,37 @@ public final class MainActivity extends Activity {
             int wait = f & 1023;
             if (wait == 0) requestRender(); else { main.removeCallbacks(tick); main.postDelayed(tick, wait); }
         }
+        /** Shows recoverable native panic reports without hiding technical details. */
+        private void checkCrashReport() {
+            if (reportDialogShown) return;
+            File report = new File(new File(getFilesDir(), "settings"), "report.txt");
+            if (!report.isFile() || report.lastModified() <= reportModifiedAt) return;
+            reportModifiedAt = report.lastModified();
+            String details;
+            try (FileInputStream in = new FileInputStream(report);
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[4096]; int n;
+                while ((n = in.read(buffer)) > 0 && out.size() < 16000) out.write(buffer, 0, n);
+                details = out.toString("UTF-8");
+            } catch (Exception e) { details = "تعذر قراءة تقرير الخطأ: " + e; }
+            final String message = details;
+            reportDialogShown = true;
+            main.post(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                new android.app.AlertDialog.Builder(MainActivity.this)
+                    .setTitle("توقف جزء من RuVoai")
+                    .setMessage(message)
+                    .setPositiveButton("نسخ الخطأ", (dialog, which) -> {
+                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                        clipboard.setPrimaryClip(ClipData.newPlainText("RuVoai error report", message));
+                        Toast.makeText(MainActivity.this, "تم نسخ تقرير الخطأ", Toast.LENGTH_SHORT).show();
+                    })
+                    .setNegativeButton("إغلاق", (dialog, which) -> dialog.dismiss())
+                    .setOnCancelListener(dialog -> reportDialogShown = false)
+                    .show();
+            });
+        }
+
         private void keyboard(boolean on) {
             InputMethodManager m = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (on) { requestFocus(); m.restartInput(this); m.showSoftInput(this, 0); } else m.hideSoftInputFromWindow(getWindowToken(), 0);
