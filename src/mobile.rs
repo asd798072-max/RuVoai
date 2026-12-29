@@ -129,10 +129,15 @@ fn frame() -> i32 {
         }
         if std::mem::take(&mut a.shot) { a.events.push(Event::Screenshot { viewport_id: ViewportId::ROOT, user_data: Default::default(), image: Arc::new(a.painter.read_screen_rgba(px)) }); wait = 0; }
         for c in out.platform_output.commands { match c { OutputCommand::CopyText(t) => ask(format!("copy:{t}")), OutputCommand::OpenUrl(u) => ask(format!("url:{}", u.url)), _ => {} } }
-        // A continuous zero-delay requestRender loop can outrun the Android
-        // BufferQueue/GPU driver on lower-end devices. Keep touch interaction
-        // responsive while giving the display pipeline a bounded frame cadence.
-        if !a.touches.is_empty() { wait = wait.max(16); }
+        // Keep the Android presentation queue below 30 FPS on lower-end
+        // GPUs. The previous 16 ms touch cadence could still submit ~60
+        // buffers per second and stall PowerVR's BufferQueue fence at swap.
+        // Desktop retains its native repaint cadence.
+        if cfg!(target_os = "android") {
+            wait = wait.max(33);
+        } else if !a.touches.is_empty() {
+            wait = wait.max(16);
+        }
         wait + if a.ctx.wants_keyboard_input() { 1024 } else { 0 } + if a.app.stays() { 2048 } else { 0 }
     }))).unwrap_or_else(|p| {
         let message = p.downcast_ref::<String>().map(String::as_str)
