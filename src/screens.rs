@@ -75,7 +75,7 @@ pub fn loading(ui: &mut Ui, tex: TextureId, t: f32, done: f32) -> bool {
     let w = (r.width() * 0.5).min(460.0);
     let side = (r.height() * 0.30).min(150.0);
     logo(p, tex, Rect::from_center_size(pos2(c.x, c.y - side * 0.55), Vec2::splat(side)), 1.0, 0.0, fade(Color32::WHITE, a));
-    p.text(pos2(c.x, c.y + side * 0.1), Align2::CENTER_CENTER, "RUFORMA STUDIO", wide(22.0), fade(Color32::WHITE, a));
+    p.text(pos2(c.x, c.y + side * 0.1), Align2::CENTER_CENTER, "RUVOAI", wide(22.0), fade(Color32::WHITE, a));
     // One wide outlined bar that fills from the left.
     let bar = Rect::from_center_size(pos2(c.x, (c.y + side * 0.65).min(r.bottom() - 24.0)), vec2(w, 18.0));
     p.rect_stroke(bar, 0.0, Stroke::new(2.0, fade(Color32::WHITE, a)), StrokeKind::Inside);
@@ -110,7 +110,7 @@ pub fn menu(ui: &mut Ui, tex: TextureId, t: f32, recent: &[String]) -> Option<Me
     p.rect_filled(bar, 0.0, Color32::from_rgb(12, 12, 14));
     if !narrow {
         logo(&p, tex, Rect::from_min_size(bar.min + vec2(10.0, 8.0), Vec2::splat(44.0)), 1.0, 0.0, Color32::WHITE);
-        p.text(bar.min + vec2(60.0, 30.0), Align2::LEFT_CENTER, "RuForma Studio", bold(if low { 10.0 } else { 15.0 }), TEXT);
+        p.text(bar.min + vec2(60.0, 30.0), Align2::LEFT_CENTER, "RuVoai", bold(if low { 10.0 } else { 15.0 }), TEXT);
     }
     let rows = [(ph::SQUARES_FOUR, "Designs", None), (ph::FOLDER_OPEN, "Open", Some(MenuAct::Open)), (ph::DOWNLOAD_SIMPLE, "Import", Some(MenuAct::Import)), (ph::PLUGS_CONNECTED, "AI", Some(MenuAct::Link)), (ph::INFO, "Terms", Some(MenuAct::About)), (ph::ARROWS_CLOCKWISE, "Update", Some(MenuAct::Update)), (ph::POWER, "Quit", Some(MenuAct::Quit))];
     let n = if crate::files::MOBILE { 6 } else { 7 };
