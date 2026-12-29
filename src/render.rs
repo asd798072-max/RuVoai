@@ -301,20 +301,33 @@ impl Renderer {
     unsafe fn target(&mut self, gl: &glow::Context, w: i32, h: i32) {
         if self.ms.as_ref().is_some_and(|m| (m.w, m.h) == (w, h)) { return; }
         if let Some(m) = self.ms.take() { gl.delete_framebuffer(m.fb); gl.delete_framebuffer(m.rfb); gl.delete_renderbuffer(m.col); gl.delete_renderbuffer(m.dep); gl.delete_texture(m.tex); }
-        let n = gl.get_parameter_i32(glow::MAX_SAMPLES).min(4);
+        // PowerVR-class mobile GPUs are more stable and use substantially less
+        // transient memory with a single-sample target. Keep desktop MSAA.
+        let n = if cfg!(target_os = "android") { 0 } else { gl.get_parameter_i32(glow::MAX_SAMPLES).clamp(1, 4) };
         self.ms = (|| -> Result<Ms, String> {
             let m = Ms { fb: gl.create_framebuffer()?, col: gl.create_renderbuffer()?, dep: gl.create_renderbuffer()?, rfb: gl.create_framebuffer()?, tex: gl.create_texture()?, w, h };
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(m.fb));
             for (r, f, a) in [(m.col, glow::RGBA8, glow::COLOR_ATTACHMENT0), (m.dep, glow::DEPTH_COMPONENT24, glow::DEPTH_ATTACHMENT)] {
                 gl.bind_renderbuffer(glow::RENDERBUFFER, Some(r));
-                gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, n, f, w, h);
+                if n == 0 { gl.renderbuffer_storage(glow::RENDERBUFFER, f, w, h); }
+                else { gl.renderbuffer_storage_multisample(glow::RENDERBUFFER, n, f, w, h); }
                 gl.framebuffer_renderbuffer(glow::FRAMEBUFFER, a, glow::RENDERBUFFER, Some(r));
+            }
+            if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
+                gl.delete_framebuffer(m.fb); gl.delete_framebuffer(m.rfb);
+                gl.delete_renderbuffer(m.col); gl.delete_renderbuffer(m.dep); gl.delete_texture(m.tex);
+                return Err("3D render target is incomplete".into());
             }
             gl.bind_framebuffer(glow::FRAMEBUFFER, Some(m.rfb));
             gl.bind_texture(glow::TEXTURE_2D, Some(m.tex));
             gl.tex_image_2d(glow::TEXTURE_2D, 0, glow::RGBA8 as i32, w, h, 0, glow::RGBA, glow::UNSIGNED_BYTE, glow::PixelUnpackData::Slice(None));
-            for (k, v) in [(glow::TEXTURE_MIN_FILTER, glow::NEAREST), (glow::TEXTURE_MAG_FILTER, glow::NEAREST)] { gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32); }
+            for (k, v) in [(glow::TEXTURE_MIN_FILTER, glow::NEAREST), (glow::TEXTURE_MAG_FILTER, glow::NEAREST), (glow::TEXTURE_WRAP_S, glow::CLAMP_TO_EDGE), (glow::TEXTURE_WRAP_T, glow::CLAMP_TO_EDGE)] { gl.tex_parameter_i32(glow::TEXTURE_2D, k, v as i32); }
             gl.framebuffer_texture_2d(glow::FRAMEBUFFER, glow::COLOR_ATTACHMENT0, glow::TEXTURE_2D, Some(m.tex), 0);
+            if gl.check_framebuffer_status(glow::FRAMEBUFFER) != glow::FRAMEBUFFER_COMPLETE {
+                gl.delete_framebuffer(m.fb); gl.delete_framebuffer(m.rfb);
+                gl.delete_renderbuffer(m.col); gl.delete_renderbuffer(m.dep); gl.delete_texture(m.tex);
+                return Err("3D resolve target is incomplete".into());
+            }
             Ok(m)
         })().ok();
     }
