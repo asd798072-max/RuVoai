@@ -378,7 +378,7 @@ export const TOOLS = [
   {
     name: "add_text", title: "Create 3D text",
     description: "Create an editable 3D text object with position, size and color.",
-    inputSchema: { type: "object", required: ["text"], properties: { name: str("Object name."), text: str("Text content."), position: vec("World position."), size: num("Text size."), color: str("Hex color.") }, additionalProperties: false },
+    inputSchema: { type: "object", required: ["text"], properties: { name: str("Object name."), text: str("Text content."), position: vec("World position."), size: vec("Optional full dimensions for the text object."), color: str("Hex color.") }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
   },
   {
