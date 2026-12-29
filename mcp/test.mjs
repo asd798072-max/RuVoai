@@ -11,7 +11,7 @@ const connect = async (k) => { const c = new Client({ name: "test", version: "1"
 const app = (k, onAsk) => new Promise((ok, no) => { const w = new WebSocket(`${base.replace("http", "ws")}/app`, { headers: { Authorization: `Bearer ${k}` } }); w.on("open", () => ok(w)); w.on("error", no); w.on("message", (m) => { if (String(m) !== "pong") onAsk(JSON.parse(m), w); }); });
 
 const c = await connect(key);
-assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ["list_objects","scene_stats","selected_objects","object_bounds","inspect_materials","inspect_modifiers","inspect_animation","inspect_lights","inspect_references","inspect_sounds","inspect_scene_health","set_transform","set_material","duplicate_object","delete_object","add_primitive","add_modifier","sculpt_mesh","texture_object","boolean_objects","edit_faces","add_light","inspect_visibility","inspect_object_links","inspect_mesh_components","inspect_scene_settings","rename_object","set_visibility","set_parent","add_effect","set_scene_lighting","add_text","inspect_object","mesh_topology","get_scene","python","how_to","proportions","blueprint","build","screenshot","capture_turntable","look_around","script","check_model","roblox_car","find_sounds","sound","record_video","add_reference","see_reference","library","undo","redo"]);
+assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ["list_objects","scene_stats","selected_objects","object_bounds","inspect_materials","inspect_modifiers","inspect_animation","inspect_lights","inspect_references","inspect_sounds","inspect_scene_health","set_transform","set_material","duplicate_object","delete_object","add_primitive","add_modifier","sculpt_mesh","texture_object","boolean_objects","edit_faces","add_light","inspect_visibility","inspect_object_links","inspect_mesh_components","inspect_scene_settings","rename_object","set_visibility","set_parent","add_effect","set_scene_lighting","add_text","inspect_active_object","inspect_effects","inspect_transforms","inspect_object_geometry","inspect_mesh_edges","inspect_scene_bounds","inspect_material_summary","inspect_animation_summary","inspect_selection_bounds","inspect_triangle_budget","move_object","rotate_object","scale_object","hide_object","show_object","apply_bevel","apply_subdivision","apply_mirror","apply_remesh","apply_smooth","inspect_object","mesh_topology","get_scene","python","how_to","proportions","blueprint","build","screenshot","capture_turntable","look_around","script","check_model","roblox_car","find_sounds","sound","record_video","add_reference","see_reference","library","undo","redo"]);
 let r = await c.callTool({ name: "how_to", arguments: { topic: "vehicle" } });
 assert.ok(!r.isError && r.content[0].text.includes("wheelbase"));
 assert.ok((await c.callTool({ name: "how_to", arguments: { topic: "nope" } })).isError);
@@ -43,6 +43,20 @@ for (const [name, args] of [
   ["add_effect", { name: "Smoke", preset: "Smoke" }],
   ["set_scene_lighting", { time_of_day: 18, shadows: true }],
   ["add_text", { text: "RuVoai", size: [1, 1, 1] }],
+  ["inspect_active_object", {}], ["inspect_effects", {}],
+  ["inspect_transforms", {}], ["inspect_object_geometry", { name: "Cube" }],
+  ["inspect_mesh_edges", { name: "Cube" }], ["inspect_scene_bounds", {}],
+  ["inspect_material_summary", {}], ["inspect_animation_summary", {}],
+  ["inspect_selection_bounds", {}], ["inspect_triangle_budget", {}],
+  ["move_object", { name: "Cube", position: [1, 0, 0] }],
+  ["rotate_object", { name: "Cube", rotation: [0, 45, 0] }],
+  ["scale_object", { name: "Cube", size: [2, 2, 2] }],
+  ["hide_object", { name: "Cube" }], ["show_object", { name: "Cube" }],
+  ["apply_bevel", { name: "Cube", width: 0.04, segments: 3 }],
+  ["apply_subdivision", { name: "Cube", levels: 2 }],
+  ["apply_mirror", { name: "Cube", axis: [true, false, false] }],
+  ["apply_remesh", { name: "Cube", resolution: 0.08 }],
+  ["apply_smooth", { name: "Cube", factor: 0.5, iterations: 3 }],
 ]) {
   const reply = await c.callTool({ name, arguments: args });
   assert.equal(reply.content[0].text, `${name}:${JSON.stringify(args)}`);
