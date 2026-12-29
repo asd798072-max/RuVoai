@@ -84,6 +84,7 @@ impl Camera {
         self.target += (self.right() * v.x + f * v.y + Vec3::Z * v.z) * dt * self.dist.max(0.5) * 1.9;
     }
     pub fn view(&mut self, yaw: f32, pitch: f32) {
+        if !yaw.is_finite() || !pitch.is_finite() { return; }
         let mut y = yaw;
         while y - self.yaw > std::f32::consts::PI { y -= std::f32::consts::TAU; }
         while y - self.yaw < -std::f32::consts::PI { y += std::f32::consts::TAU; }
@@ -106,6 +107,7 @@ impl Camera {
     }
     /// Advance any animated move. True while still moving.
     pub fn tick(&mut self, dt: f32) -> bool {
+        if !dt.is_finite() || dt <= 0.0 { return self.goal.is_some(); }
         let Some(g) = self.goal else { return false };
         let k = 1.0 - (-dt * 13.0).exp();
         self.target = self.target.lerp(g.0, k);
@@ -123,6 +125,16 @@ impl Camera {
 #[cfg(test)]
 mod t {
     use super::*;
+    #[test]
+    fn invalid_camera_input_does_not_poison_the_view() {
+        let mut c = Camera::default();
+        c.orbit(Vec2::splat(f32::NAN));
+        c.pan(Vec2::splat(f32::INFINITY), 0.0);
+        c.zoom(f32::NAN);
+        c.fly(Vec3::splat(f32::NAN), 0.1);
+        c.view(f32::NAN, f32::INFINITY);
+        assert!(c.target.is_finite() && c.dist.is_finite() && c.yaw.is_finite() && c.pitch.is_finite());
+    }
     #[test]
     fn framing_keeps_the_chosen_view() {
         let mut c = Camera::default();
