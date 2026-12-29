@@ -123,9 +123,9 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "sound" => sound(ed, args),
         "find_sounds" => find_sounds(args),
         "record_video" => record(ed, args),
-        "add_reference" => Err("RuForma Studio didn't get the file. Give a url that leads straight to a picture or video, or the picture itself as data.".into()),
+        "add_reference" => Err("RuVoai didn't get the file. Give a url that leads straight to a picture or video, or the picture itself as data.".into()),
         "see_reference" => see(ed, args),
-        _ => Err(format!("This version of RuForma Studio doesn't know {tool}. Update the app.")),
+        _ => Err(format!("This version of RuVoai doesn't know {tool}. Update the app.")),
     }
 }
 
@@ -149,7 +149,7 @@ pub fn python_now(ed: &mut Editor, m: &crate::py::Made, args: &Value) -> R<Done>
     let moves = done.iter().any(|i| ed.scene.get(*i).is_some_and(|o| !o.keys.is_empty()));
     if let Some((a, b)) = ed.scene.bounds(&|o| o.visible && !o.soft() && (done.is_empty() || done.contains(&o.id))) { let d = b - a; t += &format!("\nSize of it: {:.2} wide (X), {:.2} deep (Y), {:.2} high (Z), from z {:.2} to {:.2}.", d.x, d.y, d.z, a.z, b.z); }
     if !m.said.trim().is_empty() { t += &format!("\nPrinted:\n{}", m.said.trim()); }
-    if !m.steps.is_empty() { match perform(ed, &m.steps, "real step") { Ok(s) => t += &format!("\n{s}"), Err(e) => t += &format!("\nThe rest of the script stands, but a step for RuForma Studio didn't work. {e}") } }
+    if !m.steps.is_empty() { match perform(ed, &m.steps, "real step") { Ok(s) => t += &format!("\n{s}"), Err(e) => t += &format!("\nThe rest of the script stands, but a step for RuVoai didn't work. {e}") } }
     if moves { ed.enter_anim(); ed.seek(0.0); ed.play = true; } else if was && !ed.anim && ed.mode == Mode::Object { ed.enter_anim(); ed.seek(at); }
     if empty { ed.frame_all(); }
     if crate::live::ON.load(std::sync::atomic::Ordering::Relaxed) { ed.reveal(&had); }
@@ -213,7 +213,7 @@ fn library(kind: &str, name: Option<&str>) -> R<String> {
     Ok(json!({ "textures": crate::tex::PRESETS, "sounds": crate::clips::built_in().iter().map(|e| &e.name).collect::<Vec<_>>(), "effects": crate::vfx::PRESETS, "motions": craft::MOTIONS, "hint": "Ask again with kind and name to see every layer of one of them, as a start for your own." }).to_string())
 }
 
-/// Makes or changes a sound out of recordings. Looks online on another thread for those RuForma Studio doesn't have.
+/// Makes or changes a sound out of recordings. Looks online on another thread for those RuVoai doesn't have.
 fn sound(ed: &mut Editor, a: &Value) -> R<Out> {
     let mut a = a.clone();
     if a["remove"] == true { return sound_now(ed, &a, &[]).map(Out::Text); }
@@ -355,7 +355,7 @@ pub fn film(mut e: Editor, s: Shoot) -> R<Done> {
     let sound = s.loud.then(|| mix(&e.scene, s.from, s.secs, e.anim)).flatten();
     let has = sound.is_some();
     let b = out.finish(sound.as_deref())?;
-    let text = format!("Filmed {:.1} seconds{}. The picture shows {} moments from it in order, 3 to a row, one every {:.2} seconds. The film is open in RuForma Studio, where the user can save it as an MP4. Look for popping, sliding feet, stiff timing and bad framing, fix them and film again.", s.secs, if has { " with sound" } else { ", silent" }, few.len(), n.div_ceil(9).max(1) as f32 / RATE as f32);
+    let text = format!("Filmed {:.1} seconds{}. The picture shows {} moments from it in order, 3 to a row, one every {:.2} seconds. The film is open in RuVoai, where the user can save it as an MP4. Look for popping, sliding feet, stiff timing and bad framing, fix them and film again.", s.secs, if has { " with sound" } else { ", silent" }, few.len(), n.div_ceil(9).max(1) as f32 / RATE as f32);
     Ok(Done { text, image: Some(jpeg_of(&craft::sheet(&few, 3), 1500)?), what: Made::Film(b, Ref { name: "Film".into(), frames: small, every: each as f32 / RATE as f32 }) })
 }
 /// All the sounds of an animation, laid over each other where they play.
@@ -394,7 +394,7 @@ pub fn reference(name: String, b: Vec<u8>) -> R<Ref> {
     let film = b.get(4..8).is_some_and(|x| [&b"ftyp"[..], b"moov", b"wide", b"mdat", b"free"].contains(&x)) && b.get(8..12) != Some(b"avif") && b.get(8..12) != Some(b"heic");
     let pack = |i: &image::RgbImage| -> R<Arc<Tex>> { let mut o = vec![]; image::codecs::jpeg::JpegEncoder::new_with_quality(&mut o, 84).encode_image(i).map_err(|e| e.to_string())?; Ok(Arc::new(Tex { name: name.clone(), bytes: o, id: new_id() })) };
     if !film {
-        let i = image::load_from_memory(&b).map_err(|_| "that isn't a picture or video RuForma Studio can open. PNG, JPEG, WebP, BMP, MP4 and MOV work")?;
+        let i = image::load_from_memory(&b).map_err(|_| "that isn't a picture or video RuVoai can open. PNG, JPEG, WebP, BMP, MP4 and MOV work")?;
         let i = if i.width().max(i.height()) > 1600 { i.resize(1600, 1600, image::imageops::FilterType::Triangle) } else { i };
         return Ok(Ref { frames: vec![pack(&i.to_rgb8())?], name, every: 0.0 });
     }
@@ -836,7 +836,7 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
             c.wheels = s.wheels.iter().map(|w| find(ed, &Some(w.clone()))).collect::<R<_>>()?;
             for o in &s.opens { let id = find(ed, &Some(o.object.clone()))?; joint(ed.scene.get_mut(id).unwrap(), o.joint)?; c.opens.push(crate::drive::Open { id, turn: sane(o.turn, "turn")? }); }
             crate::drive::gather(&mut ed.scene, c)?;
-            ed.told.push("It is a car now. The user can press Drive in RuForma Studio, the drive op makes test drives, and roblox_car gives its Roblox code.".into());
+            ed.told.push("It is a car now. The user can press Drive in RuVoai, the drive op makes test drives, and roblox_car gives its Roblox code.".into());
             Ok(Some(body))
         }
         "drive" => {
