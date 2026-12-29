@@ -16,7 +16,7 @@ fn with<R: Default>(f: impl FnOnce(&mut Host) -> R) -> R { HOST.with(|h| h.borro
 /// The drawing surface is new. Also called when the system threw the old one away, which keeps the open project.
 fn start(load: impl FnMut(&str) -> *const c_void) {
     static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| std::panic::set_hook(Box::new(|p| { eprintln!("{p}"); files::report(&format!("Stopped by a mistake in RuForma Studio: {p}")); })));
+    ONCE.call_once(|| std::panic::set_hook(Box::new(|p| { eprintln!("{p}"); files::report(&format!("Stopped by a mistake in RuVoai: {p}")); })));
     let gl = Arc::new(unsafe { glow::Context::from_loader_function(load) });
     // The library asks for low precision, which phone chips take at its word: letters then come out sliced, because
     // half a number's worth of digits can't point at one letter in a wide sheet of them.
@@ -125,7 +125,7 @@ fn frame() -> i32 {
         wait + if a.ctx.wants_keyboard_input() { 1024 } else { 0 } + if a.app.stays() { 2048 } else { 0 }
     })
 }
-/// Has the phone read a video RuForma Studio can't, such as one filmed on an iPhone. It leaves numbered pictures and returns the seconds between them.
+/// Has the phone read a video RuVoai can't, such as one filmed on an iPhone. It leaves numbered pictures and returns the seconds between them.
 pub fn stills(p: &std::path::Path, most: usize, fps: f32, side: u32) -> Option<crate::video::Clip> {
     let d = files::scratch(&format!("stills-{}", crate::scene::new_id()))?;
     std::fs::create_dir_all(&d).ok()?;
@@ -167,7 +167,7 @@ mod android {
     #[link(name = "log")] extern "C" { fn __android_log_write(p: c_int, tag: *const c_char, s: *const c_char) -> c_int; }
     #[link(name = "GLESv3")] extern "C" {}
     extern "C" { fn dlsym(h: *mut c_void, n: *const c_char) -> *const c_void; }
-    fn log(s: &str) { let s = CString::new(s.replace('\0', " ")).unwrap(); unsafe { __android_log_write(6, c"RuForma Studio".as_ptr(), s.as_ptr()); } }
+    fn log(s: &str) { let s = CString::new(s.replace('\0', " ")).unwrap(); unsafe { __android_log_write(6, c"RuVoai".as_ptr(), s.as_ptr()); } }
     /// Kept because a thread of our own can't look up the app's classes.
     pub static CORE: std::sync::OnceLock<jni::objects::GlobalRef> = std::sync::OnceLock::new();
     fn st(env: &mut JNIEnv, s: &JString) -> String { env.get_string(s).map(|s| s.into()).unwrap_or_default() }
