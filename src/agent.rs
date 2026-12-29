@@ -386,6 +386,20 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "set_object_glow" => one(ed, json!({"op":"edit","object":args["name"],"glow":args["glow"]}), args, "Emission"),
         "set_object_opacity" => one(ed, json!({"op":"edit","object":args["name"],"opacity":args["opacity"]}), args, "Opacity"),
         "add_array_modifier" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Array","settings":{"count":args["count"],"offset":args["offset"],"relative":args["relative"]}}), args, "Array"),
+        "face_inset" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"inset","amount":args["width"],"depth":args["depth"],"far_only":args["far_only"]}), args, "Face inset"),
+        "face_extrude" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"extrude","amount":args["distance"],"far_only":args["far_only"]}), args, "Face extrude"),
+        "face_bevel" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"bevel","amount":args["width"],"far_only":args["far_only"]}), args, "Face bevel"),
+        "face_subdivide" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"subdivide","far_only":args["far_only"]}), args, "Face subdivide"),
+        "boolean_cut" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["cutter"],"how":"subtract"}), args, "Boolean cut"),
+        "boolean_union" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["with"],"how":"union"}), args, "Boolean union"),
+        "boolean_intersect" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["with"],"how":"intersect"}), args, "Boolean intersect"),
+        "add_solidify" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Solidify","settings":{"thickness":args["thickness"]}}), args, "Solidify"),
+        "add_wireframe" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Wireframe","settings":{"thickness":args["thickness"]}}), args, "Wireframe"),
+        "add_decimate" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Decimate","settings":{"ratio":args["ratio"]}}), args, "Decimate"),
+        "add_displace" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Displace","settings":{"strength":args["strength"],"scale":args["scale"],"seed":args["seed"]}}), args, "Displace"),
+        "add_screw" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Screw","settings":{"steps":args["steps"],"angle":args["angle"],"height":args["height"]}}), args, "Screw"),
+        "add_radial_array" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"RadialArray","settings":{"count":args["count"],"axis":args["axis"],"angle":args["angle"]}}), args, "Radial array"),
+        "add_lathe" => one(ed, json!({"op":"lathe","name":args["name"],"points":args["profile"],"segments":args["segments"],"color":args["color"]}), args, "Lathe"),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "screenshot" => {
             use std::f32::consts::{FRAC_PI_2 as Q, PI};
