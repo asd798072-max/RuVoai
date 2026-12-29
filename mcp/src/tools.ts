@@ -283,10 +283,17 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: "capture_turntable",
+    title: "Capture every angle",
+    description: "Capture a sixteen-view inspection sheet around the selected model: eight horizontal directions, elevated views, top and low views. The user's camera stays where it is. Use this before refining a vehicle or detailed asset so the AI can inspect the silhouette, panels, roof, underside and hidden sides.",
+    inputSchema: { type: "object", properties: { object: nameOf("The object to center and inspect. Omit for the whole scene.") }, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
     name: "look_around",
     title: "Look from all sides",
     description: "See the model from several sides in one picture, or from exactly where you like with from and at. The user's own view doesn't move. The best way to check your work.",
-    inputSchema: { type: "object", properties: { views: { type: "array", items: { type: "string", enum: VIEWS }, maxItems: 9, description: "Six useful sides by default. Give one for a bigger picture." }, object: nameOf("Fill the picture with this object."), from: vec("Where the camera stands. Give at too."), at: vec("What it looks at."), time: num("Seconds into the animation and effects.") }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { views: { type: "array", items: { type: "string", enum: VIEWS }, maxItems: 16, description: "Six useful sides by default. Give one for a bigger picture." }, object: nameOf("Fill the picture with this object."), from: vec("Where the camera stands. Give at too."), at: vec("What it looks at."), time: num("Seconds into the animation and effects.") }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
