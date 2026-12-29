@@ -118,8 +118,15 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
             let p = &mut m.pos[i];
             let k1 = r * 0.12 * w * sg;
             match b {
-                Brush::Draw => *p += normal * k1,\n                // A tighter falloff keeps small creases and hard-surface transitions crisp.\n                Brush::Sharp => *p += normal * (k1 * w),
-                Brush::Layer => {\n                    let h = (*p - plane).dot(normal);\n                    let target = r * 0.10 * sg;\n                    *p += normal * (target - h).clamp(-r * 0.08, r * 0.08) * w * 0.65;\n                }\n                Brush::Clay => {
+                Brush::Draw => *p += normal * k1,
+                // A tighter falloff keeps small creases and hard-surface transitions crisp.
+                Brush::Sharp => *p += normal * (k1 * w),
+                Brush::Layer => {
+                    let h = (*p - plane).dot(normal);
+                    let target = r * 0.10 * sg;
+                    *p += normal * (target - h).clamp(-r * 0.08, r * 0.08) * w * 0.65;
+                }
+                Brush::Clay => {
                     let h = (*p - plane).dot(normal);
                     *p += normal * ((r * 0.12 * sg - h).clamp(-r * 0.2, r * 0.2)) * w * 0.5;
                 }
@@ -128,8 +135,15 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                     let t = center - *p;
                     *p += (t - normal * t.dot(normal)) * w * 0.25 - normal * k1;
                 }
-                Brush::Smooth => if let Some(Some(target)) = old.get(k) { *p = p.lerp(*target, (w * 1.5).min(1.0)); },\n                // Elastic relaxes vertex spacing more gently and keeps the original surface normal.\n                Brush::Elastic => if let Some(Some(target)) = old.get(k) { *p = p.lerp(*target, (w * 0.45).min(0.45)); },
-                Brush::Flatten => *p -= normal * (*p - plane).dot(normal) * w * 0.6,\n                Brush::Scrape => {\n                    let h = (*p - plane).dot(normal);\n                    let excess = if sg > 0.0 { h.max(0.0) } else { h.min(0.0) };\n                    *p -= normal * excess * w * 0.85;\n                },
+                Brush::Smooth => if let Some(Some(target)) = old.get(k) { *p = p.lerp(*target, (w * 1.5).min(1.0)); },
+                // Elastic relaxes vertex spacing more gently and keeps the original surface normal.
+                Brush::Elastic => if let Some(Some(target)) = old.get(k) { *p = p.lerp(*target, (w * 0.45).min(0.45)); },
+                Brush::Flatten => *p -= normal * (*p - plane).dot(normal) * w * 0.6,
+                Brush::Scrape => {
+                    let h = (*p - plane).dot(normal);
+                    let excess = if sg > 0.0 { h.max(0.0) } else { h.min(0.0) };
+                    *p -= normal * excess * w * 0.85;
+                },
                 Brush::Pinch => {
                     let t = center - *p;
                     *p += (t - normal * t.dot(normal)) * w * 0.3 * sg;
