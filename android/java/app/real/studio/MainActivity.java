@@ -104,7 +104,7 @@ public final class MainActivity extends Activity {
         }
         if (!getPackageManager().canRequestPackageInstalls()) {
             new android.app.AlertDialog.Builder(this).setTitle("Allow updates")
-                .setMessage("Android requires permission to install updates from RuForma. Enable it, then tap Download update again.")
+                .setMessage("Android requires permission to install updates from RuVoai. Enable it, then tap Download update again.")
                 .setPositiveButton("Settings", (d,w) -> startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))))
                 .setNegativeButton("Cancel", null).show(); return;
         }
