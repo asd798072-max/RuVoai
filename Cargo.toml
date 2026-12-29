@@ -1,10 +1,10 @@
 [package]
 name = "real"
-version = "1.0.13"
+version = "0.1.0"
 edition = "2021"
-authors = ["@imnotnathan99"]
+authors = ["RuVoai contributors; derived from RuForma Studio"]
 license = "GPL-3.0-only"
-description = "RuForma Studio - a modern 3D building and modeling app"
+description = "RuVoai - a Rust-based 3D modeling and sculpting studio"
 
 [dependencies]
 egui = { version = "0.31", default-features = false, features = ["default_fonts"] }
