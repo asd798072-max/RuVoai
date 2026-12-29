@@ -162,6 +162,46 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
             Ok(Out::Text(json!({ "count": scene.sounds.len(), "sounds": serde_json::to_value(&scene.sounds).map_err(|e| e.to_string())? }).to_string()))
         }
         "inspect_scene_health" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
+        "inspect_visibility" => {
+            let scene = ed.scene.resting();
+            let items: Vec<Value> = scene.objects.iter().map(|o| json!({"name":o.name,"visible":o.visible,"selected":ed.sel.contains(&o.id)})).collect();
+            Ok(Out::Text(json!({"objects":items.len(),"items":items}).to_string()))
+        }
+        "inspect_object_links" => {
+            let scene = ed.scene.resting();
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = scene.get(id).ok_or("Object disappeared")?;
+            let parent = o.attach.and_then(|p| scene.get(p)).map(|p| p.name.clone());
+            let children: Vec<String> = scene.objects.iter().filter(|x| x.attach == Some(id)).map(|x| x.name.clone()).collect();
+            Ok(Out::Text(json!({"name":o.name,"parent":parent,"children":children,"joint_local":o.joint.to_array()}).to_string()))
+        }
+        "inspect_mesh_components" => {
+            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
+            let o = ed.scene.get(id).ok_or("Object disappeared")?;
+            let neighbors = o.mesh.neighbors();
+            let mut seen = vec![false; neighbors.len()];
+            let mut sizes = Vec::new();
+            for start in 0..neighbors.len() {
+                if seen[start] { continue; }
+                seen[start] = true;
+                let mut stack = vec![start];
+                let mut count = 0usize;
+                while let Some(i) = stack.pop() {
+                    count += 1;
+                    for &j in &neighbors[i] {
+                        let j = j as usize;
+                        if j < seen.len() && !seen[j] { seen[j] = true; stack.push(j); }
+                    }
+                }
+                sizes.push(count);
+            }
+            sizes.sort_unstable_by(|a,b| b.cmp(a));
+            Ok(Out::Text(json!({"object":o.name,"component_count":sizes.len(),"component_vertex_counts":sizes}).to_string()))
+        }
+        "inspect_scene_settings" => {
+            let scene = ed.scene.resting();
+            Ok(Out::Text(json!({"lighting":scene.sky,"animation":{"length_frames":scene.clip.length,"length_seconds":scene.clip.length as f32 / crate::anim::FPS,"looped":scene.clip.looped},"object_count":scene.objects.len()}).to_string()))
+        }
         "get_scene" => Ok(Out::Text(describe(ed))),
         "set_transform" => one(ed, json!({"op":"edit","object":args["name"],"position":args["position"],"rotation":args["rotation"],"size":args["size"]}), args, "Transform"),
         "set_material" => one(ed, json!({"op":"edit","object":args["name"],"color":args["color"],"metallic":args["metallic"],"roughness":args["roughness"],"opacity":args["opacity"],"glow":args["glow"]}), args, "Material"),
@@ -174,6 +214,12 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "boolean_objects" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["with"],"how":args["how"]}), args, "Boolean"),
         "edit_faces" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":args["action"],"amount":args["amount"],"far_only":args["far_only"]}), args, "Face edit"),
         "add_light" => one(ed, json!({"op":"light","name":args["name"],"position":args["position"],"rotation":args["rotation"],"light":args["light"],"color":args["color"],"brightness":args["brightness"],"range":args["range"],"angle":args["angle"]}), args, "Light"),
+        "rename_object" => one(ed, json!({"op":"edit","object":args["name"],"name":args["new_name"]}), args, "Rename"),
+        "set_visibility" => one(ed, json!({"op":"edit","object":args["name"],"visible":args["visible"]}), args, "Visibility"),
+        "set_parent" => one(ed, json!({"op":"attach","object":args["name"],"to":args["parent"],"joint":args["joint"]}), args, "Attach"),
+        "add_effect" => one(ed, json!({"op":"effect","name":args["name"],"position":args["position"],"preset":args["preset"],"layers":args["layers"],"length":args["length"],"scale":args["scale"]}), args, "Effect"),
+        "set_scene_lighting" => one(ed, json!({"op":"lighting","time_of_day":args["time_of_day"],"sun":args["sun"],"shadows":args["shadows"],"baseplate":args["baseplate"]}), args, "Lighting"),
+        "add_text" => one(ed, json!({"op":"text","name":args["name"],"text":args["text"],"position":args["position"],"size":args["size"],"color":args["color"]}), args, "Text"),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "screenshot" => {
             use std::f32::consts::{FRAC_PI_2 as Q, PI};
