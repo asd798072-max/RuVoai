@@ -43,14 +43,6 @@ for (const [name, args] of [
   ["add_effect", { name: "Smoke", preset: "Smoke" }],
   ["set_scene_lighting", { time_of_day: 18, shadows: true }],
   ["add_text", { text: "RuVoai", size: [1, 1, 1] }],
-  ["inspect_visibility", {}], ["inspect_object_links", { name: "Cube" }],
-  ["inspect_mesh_components", { name: "Cube" }], ["inspect_scene_settings", {}],
-  ["rename_object", { name: "Cube", new_name: "Main Cube" }],
-  ["set_visibility", { name: "Cube", visible: false }],
-  ["set_parent", { name: "Wheel", parent: "Car" }],
-  ["add_effect", { name: "Smoke", preset: "Smoke" }],
-  ["set_scene_lighting", { time_of_day: 18, shadows: true }],
-  ["add_text", { text: "RuVoai", size: [1, 1, 1] }],
 ]) {
   const reply = await c.callTool({ name, arguments: args });
   assert.equal(reply.content[0].text, `${name}:${JSON.stringify(args)}`);
