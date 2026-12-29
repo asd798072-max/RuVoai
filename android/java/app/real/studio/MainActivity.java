@@ -268,7 +268,10 @@ public final class MainActivity extends Activity {
             boolean want = (f & 1024) != 0;
             if (want != typing) { typing = want; main.post(() -> keyboard(want)); }
             int wait = f & 1023;
-            if (wait == 0) requestRender(); else { main.removeCallbacks(tick); main.postDelayed(tick, wait); }
+            // Keep at most one scheduled frame. A stale delayed callback must
+            // not wake the GL thread after a newer immediate frame was requested.
+            main.removeCallbacks(tick);
+            if (wait == 0) requestRender(); else main.postDelayed(tick, wait);
         }
         /** Shows recoverable native panic reports without hiding technical details. */
         private void checkCrashReport() {
