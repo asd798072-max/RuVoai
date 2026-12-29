@@ -83,7 +83,7 @@ public final class MainActivity extends Activity {
                     giving = v;
                     startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, new File(v).getName()), GIVE);
                     break;
-                case "copy": ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("RuForma Studio", v)); break;
+                case "copy": ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("RuVoai", v)); break;
                 case "update": downloadUpdate(v); break;
                 case "url": startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(v))); break;
                 case "home": moveTaskToBack(true); break;
@@ -95,7 +95,7 @@ public final class MainActivity extends Activity {
         if (updating) return;
         Uri source = Uri.parse(url);
         if (!"https".equals(source.getScheme()) || !"github.com".equals(source.getHost()) ||
-            source.getPath() == null || !source.getPath().startsWith("/imnotnathan99-dev/RuForma-Studio/releases/download/") || !source.getPath().endsWith(".apk")) {
+            source.getPath() == null || !source.getPath().startsWith("/asd798072-max/RuVoai/releases/download/") || !source.getPath().endsWith(".apk")) {
             say("Invalid update address"); return;
         }
         if (!getPackageManager().canRequestPackageInstalls()) {
@@ -106,7 +106,7 @@ public final class MainActivity extends Activity {
         }
         updating = true;
         android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
-        progress.setTitle("Downloading RuForma update"); progress.setMessage("Please keep the app open.");
+        progress.setTitle("Downloading RuVoai update"); progress.setMessage("Please keep the app open.");
         progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL); progress.setMax(100); progress.setIndeterminate(true); progress.setCancelable(false); progress.show();
         new Thread(() -> {
             File apk = new File(getCacheDir(), "ruforma-update.apk");
