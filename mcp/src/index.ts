@@ -1,4 +1,4 @@
-// MCP server for RuForma Studio. ChatGPT, Claude, Gemini or any other MCP client calls /mcp/<key>; the app holds a WebSocket open on /app with the same key.
+// MCP server for RuVoai. ChatGPT, Claude, Gemini or any other MCP client calls /mcp/<key>; the app holds a WebSocket open on /app with the same key.
 // The key is made by the app, 160 random bits, and picks the room the two meet in.
 import { GUIDES } from "./guides";
 import { DurableObject } from "cloudflare:workers";
@@ -11,10 +11,10 @@ type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; par
 const KEY = /^[0-9a-f]{40}$/;
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_BODY = 8_000_000;
-// RuForma Studio answers within 40 seconds, even if only to say it is still busy. Many AIs give up at 60.
+// RuVoai answers within 40 seconds, even if only to say it is still busy. Many AIs give up at 60.
 const WAIT = 50_000;
 const MAX_FILE = 25_000_000;
-// A phone may freeze RuForma Studio while another app is in front, if building in the background is off. Give people time to switch back.
+// A phone may freeze RuVoai while another app is in front, if building in the background is off. Give people time to switch back.
 const BACK = 25_000;
 const RECENT = 60 * 60_000;
 
@@ -44,7 +44,7 @@ export class Room extends DurableObject<Env> {
     if (new URL(req.url).pathname === "/app") {
       if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket\n", { status: 426 });
       // One app per key: the newest wins.
-      for (const old of this.ctx.getWebSockets()) old.close(4000, "RuForma Studio connected from another window");
+      for (const old of this.ctx.getWebSockets()) old.close(4000, "RuVoai connected from another window");
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server);
       for (const go of [...this.arrivals]) go();
@@ -71,9 +71,9 @@ export class Room extends DurableObject<Env> {
     switch (m.method) {
       case "initialize": {
         const v = m.params?.protocolVersion;
-        // RuForma Studio shows its Approve notification now, but the answer can take a while, so the AI isn't kept waiting for it here.
+        // RuVoai shows its Approve notification now, but the answer can take a while, so the AI isn't kept waiting for it here.
         this.tell({ id: crypto.randomUUID(), tool: "connect", args: {}, from: named(m) });
-        return ok({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "real", title: "RuForma Studio", version: "1.0.8" }, instructions: INSTRUCTIONS });
+        return ok({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "ruvoai", title: "RuVoai", version: "0.2.0" }, instructions: INSTRUCTIONS });
       }
       case "ping": return ok({});
       case "tools/list": return ok({ tools: TOOLS });
@@ -105,7 +105,7 @@ export class Room extends DurableObject<Env> {
       try { u = new URL(String(a?.url ?? "")); } catch { return no("Give the https address of a picture or video, or the picture itself as data."); }
       if (u.protocol !== "https:" || u.port || u.username || !/\.[a-z][a-z0-9-]*$/i.test(u.hostname)) return no("url must be a public https address.");
       let r: Response;
-      try { r = await fetch(u, { headers: { Accept: "image/*,video/*", "User-Agent": "RuFormaStudio/1.0" }, signal: AbortSignal.timeout(20_000) }); } catch { return no("That address didn't answer."); }
+      try { r = await fetch(u, { headers: { Accept: "image/*,video/*", "User-Agent": "RuVoai/1.0" }, signal: AbortSignal.timeout(20_000) }); } catch { return no("That address didn't answer."); }
       if (!r.ok || !r.body) return no(`That address answered with error ${r.status}. Try another copy of the file.`);
       if (/html|json|xml|text/.test(r.headers.get("Content-Type") ?? "")) return no("That address leads to a page, not to a file. Use the address of the picture or video itself.");
       const parts: Uint8Array[] = [];
@@ -127,18 +127,18 @@ export class Room extends DurableObject<Env> {
       if (this.app()) end();
     });
     const ws = this.app();
-    if (!ws) return { ok: false, text: "RuForma Studio isn't connected. Ask the user to open RuForma Studio, tap Connect AI and turn it on. On a phone it goes on working in the background if Build in the background is on there, for up to an hour between requests." };
+    if (!ws) return { ok: false, text: "RuVoai isn't connected. Ask the user to open RuVoai, tap Connect AI and turn it on. On a phone it goes on working in the background if Build in the background is on there, for up to an hour between requests." };
     const id = crypto.randomUUID();
     return new Promise((done) => {
       const end = (r: Reply) => { clearTimeout(t); this.waiting.delete(id); done(r); };
-      const t = setTimeout(() => end({ ok: false, text: "RuForma Studio didn't answer in time. Its window may be minimized or busy. The change may still go through, so check the scene before trying again." }), WAIT);
+      const t = setTimeout(() => end({ ok: false, text: "RuVoai didn't answer in time. Its window may be minimized or busy. The change may still go through, so check the scene before trying again." }), WAIT);
       this.waiting.set(id, end);
       try {
         // A file goes first, in pieces that each make sense as base64.
         if (typeof file === "string") for (let i = 0; i < file.length; i += 600_000) ws.send(JSON.stringify({ id, part: file.slice(i, i + 600_000) }));
         else if (file) for (let i = 0; i < file.length; i += 450_000) ws.send(JSON.stringify({ id, part: base64(file.subarray(i, i + 450_000)) }));
         ws.send(JSON.stringify({ id, tool, args, from }));
-      } catch { end({ ok: false, text: "RuForma Studio just disconnected. Try again in a moment." }); }
+      } catch { end({ ok: false, text: "RuVoai just disconnected. Try again in a moment." }); }
     });
   }
 
@@ -149,7 +149,7 @@ export class Room extends DurableObject<Env> {
   webSocketClose(ws: WebSocket) {
     if (this.ctx.getWebSockets().some((w) => w !== ws && w.readyState === WebSocket.OPEN)) return;
     void this.ctx.storage.put("left", Date.now());
-    for (const end of [...this.waiting.values()]) end({ ok: false, text: "RuForma Studio was closed or lost its connection." });
+    for (const end of [...this.waiting.values()]) end({ ok: false, text: "RuVoai was closed or lost its connection." });
   }
   webSocketError(ws: WebSocket) { this.webSocketClose(ws); }
 }
