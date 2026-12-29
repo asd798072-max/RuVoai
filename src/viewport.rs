@@ -376,7 +376,18 @@ impl View {
             let (q, s) = ui.allocate_exact_size(vec2(rad * 2.0 + 4.0, rad * 2.0 + 4.0), Sense::click_and_drag());
             let c = q.center();
             let held = s.is_pointer_button_down_on() || s.dragged();
-            if held { if let Some(p) = s.interact_pointer_pos() { let d = (p - c) / (rad - 14.0); let d = if d.length() > 1.0 { d.normalized() } else { d }; self.stick = V2::new(d.x, d.y); } } else { self.stick *= (-dt * 18.0).exp(); if self.stick.length() < 0.01 { self.stick = V2::ZERO; } }
+            if held {
+                if let Some(p) = s.interact_pointer_pos() {
+                    let d = (p - c) / (rad - 14.0);
+                    let d = if d.length() > 1.0 { d.normalized() } else { d };
+                    // A small dead zone prevents touch jitter from slowly moving the camera.
+                    self.stick = if d.length() < 0.09 { V2::ZERO } else { d };
+                }
+            } else {
+                // Release smoothly instead of snapping, so touch navigation feels continuous.
+                self.stick *= (-dt * 14.0).exp();
+                if self.stick.length() < 0.008 { self.stick = V2::ZERO; }
+            }
             if self.stick != V2::ZERO { ctx.request_repaint(); }
             let p = ui.painter();
             p.circle_stroke(c, rad, Stroke::new(2.0, Color32::from_white_alpha(210)));
@@ -407,7 +418,11 @@ impl View {
         // Axis ball
         area("axes", r.right_top() + vec2(-14.0, if r.width() < 700.0 { 12.0 } else { 60.0 }), Align2::RIGHT_TOP).show(&ctx, |ui| {
             let (q, s) = ui.allocate_exact_size(vec2(92.0, 92.0), Sense::click_and_drag());
-            if s.dragged() { let d = s.drag_delta() * 1.3; ed.cam.orbit(V2::new(d.x, d.y)); }
+            if s.dragged() {
+                // Use per-frame pointer motion; drag_delta is cumulative and compounds orbit.
+                let d = ui.input(|i| i.pointer.delta()) * 1.3;
+                ed.cam.orbit(V2::new(d.x, d.y));
+            }
             let c = q.center();
             let p = ui.painter();
             if s.hovered() || s.dragged() { p.circle_filled(c, 46.0, Color32::from_white_alpha(12)); }
