@@ -15,6 +15,7 @@ final class Core {
     static native int frame();
     static native String ask();
     static native boolean interpret(String folder);
+    static native boolean interpretAi(String folder);
 
     private static volatile android.content.Context application;
     static void attach(android.content.Context context) { application = context.getApplicationContext(); }
@@ -86,6 +87,43 @@ final class Core {
             return false;
         } catch (android.os.RemoteException | RuntimeException e) {
             android.util.Log.e("RuVoai", "Isolated Python worker stopped or Binder transaction failed", e);
+            return false;
+        } finally {
+            if (bound) try { context.unbindService(link); } catch (IllegalArgumentException ignored) { }
+        }
+    }
+
+    /** Dispatches one AI tool task to the dedicated :ai process. */
+    static boolean aiJob(String folder) {
+        final android.content.Context context = application;
+        if (context == null) return false;
+        final java.util.concurrent.CountDownLatch connected = new java.util.concurrent.CountDownLatch(1);
+        final android.os.IBinder[] endpoint = new android.os.IBinder[1];
+        android.content.ServiceConnection link = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(android.content.ComponentName name, android.os.IBinder service) { endpoint[0] = service; connected.countDown(); }
+            @Override public void onServiceDisconnected(android.content.ComponentName name) { endpoint[0] = null; connected.countDown(); }
+            @Override public void onBindingDied(android.content.ComponentName name) { endpoint[0] = null; connected.countDown(); }
+            @Override public void onNullBinding(android.content.ComponentName name) { endpoint[0] = null; connected.countDown(); }
+        };
+        boolean bound = false;
+        try {
+            bound = context.bindService(new android.content.Intent(context, AiService.class), link, android.content.Context.BIND_AUTO_CREATE);
+            if (!bound || !connected.await(20, java.util.concurrent.TimeUnit.SECONDS) || endpoint[0] == null || !endpoint[0].isBinderAlive()) return false;
+            android.os.Parcel data = android.os.Parcel.obtain();
+            android.os.Parcel reply = android.os.Parcel.obtain();
+            try {
+                data.writeInterfaceToken("app.real.studio.AI");
+                data.writeString(folder);
+                if (!endpoint[0].transact(android.os.IBinder.FIRST_CALL_TRANSACTION, data, reply, 0)) return false;
+                reply.readException();
+                return reply.readInt() != 0;
+            } finally { data.recycle(); reply.recycle(); }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            android.util.Log.e("RuVoai", "Interrupted waiting for isolated AI worker", e);
+            return false;
+        } catch (android.os.RemoteException | RuntimeException e) {
+            android.util.Log.e("RuVoai", "Isolated AI worker failed or died", e);
             return false;
         } finally {
             if (bound) try { context.unbindService(link); } catch (IllegalArgumentException ignored) { }
