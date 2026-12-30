@@ -95,7 +95,7 @@ const step = {
     segments: { type: "integer", description: "Roundness for add, lathe and pipe, or the number of steps, teeth or cells." },
     rings: { type: "integer", description: "For add: second detail setting on spheres, toruses and grids." },
     inner: num("For add: inner radius of a Tube, Torus, Arch or Gear, or top radius of a Cone, from 0 to 0.98."),
-    text: str("For text: what it says. For mesh on RuForma 1.0.19+, pass a serialized Three.js BufferGeometry JSON string instead of vertices and faces (Y up)."),
+    text: str("For text: what it says. For mesh on RuVoai 1.0.19+, pass a serialized Three.js BufferGeometry JSON string instead of vertices and faces (Y up)."),
     vertices: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, description: "For mesh: the points. For pipe, sweep, along and follow: the path, through every point given." },
     points: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, description: "For outline: corners [x, y] in order, never crossing itself. It lies flat and gets thicker upward, so use rotation to stand it up. For lathe: [radius, height] pairs from one end to the other. For sweep: the cross section, [right, up] from the path." },
     radius: num("For pipe."),
@@ -365,7 +365,7 @@ export const TOOLS = [
   {
     name: "screenshot",
     title: "See the 3D view",
-    description: "Take a picture of the 3D view. On RuForma 1.0.20+, a named view moves your floating camera cube and leaves the user's camera in place. Give time to freeze animations and particle effects at that moment.",
+    description: "Take a picture of the 3D view. On RuVoai 1.0.20+, a named view moves your floating camera cube and leaves the user's camera in place. Give time to freeze animations and particle effects at that moment.",
     inputSchema: { type: "object", properties: { view: { type: "string", enum: ["current", "corner", "front", "back", "left", "right", "top"], default: "current" }, time: num("Seconds into the animation or effects, such as 0.3 for the peak of an explosion. Pauses them there.") }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
