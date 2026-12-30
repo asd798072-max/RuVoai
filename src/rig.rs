@@ -9,7 +9,11 @@ type R<T> = Result<T, String>;
 #[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
 pub struct Bone { pub id: u64, pub a: Vec3, pub b: Vec3, pub r: f32, #[serde(default)] pub up: Option<u16> }
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
-pub struct Skin { pub bones: Vec<Bone> }
+pub struct Skin {
+    pub bones: Vec<Bone>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub weights: Vec<Pull>,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub bind: Vec<Mat4>,
+}
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BoneIn { pub name: String, pub from: Vec3, pub to: Vec3, #[serde(default)] pub parent: Option<String>, #[serde(default)] pub thickness: Option<f32> }
@@ -32,6 +36,7 @@ impl Skin {
         o
     }
     pub fn weigh(&self, m: &Mesh) -> Vec<Pull> {
+        if self.weights.len()==m.pos.len() && self.weights.iter().all(|(ids,_)|ids.iter().all(|&i|(i as usize)<self.bones.len())) {return self.weights.clone();}
         let mut w: Vec<Pull> = m.pos.iter().map(|p| self.ties(*p)).collect();
         // Even out what is left of the borders.
         let e = m.edges();
@@ -56,6 +61,12 @@ impl Skin {
 }
 /// How each bone has moved the skin, in the model's own space. Nothing if no bone has moved.
 pub fn moves(s: &Scene, o: &Object, k: &Skin) -> Option<Vec<Mat4>> {
+    if !k.bind.is_empty() && k.bind.len()==k.bones.len(){
+        let back=o.mat().inverse();
+        let mats=k.bones.iter().zip(&k.bind).map(|(b,bind)|
+            s.get(b.id).map_or(Mat4::IDENTITY,|joint|back*joint.mat()* *bind)).collect();
+        return Some(mats);
+    }
     let full = |p: Pose| Mat4::from_rotation_translation(p.rot, p.pos);
     let r = Pose::rest(o);
     let rest = Mat4::from_scale_rotation_translation(r.scale, r.rot, r.pos);
@@ -119,7 +130,7 @@ pub fn rig(s: &mut Scene, id: u64, l: &[BoneIn]) -> R<()> {
         for (i, d) in d.iter_mut().enumerate() { if d.len() > 3 { d.sort_by(f32::total_cmp); k[i].r = d[d.len() / 2].max(size * 0.004); } else { k[i].r = (k[i].a.distance(k[i].b) * 0.25).max(size * 0.004); } }
     }
     for (b, i) in k.iter_mut().zip(l) { if let Some(t) = i.thickness.filter(|t| t.is_finite() && *t > 0.0) { b.r = t / grow; } }
-    let skin = Skin { bones: k };
+    let skin = Skin { bones: k, weights:vec![], bind:vec![] };
     // Eyes, claws, collars and the like.
     m.transform(o.mat());
     let (lo, hi) = m.bounds();
@@ -144,7 +155,7 @@ pub fn share(s: &mut Scene, id: u64, with: u64) -> R<()> {
     let grow = b.even() / a.even().max(1e-6);
     let bones = k.bones.iter().map(|b| Bone { a: m.transform_point3(b.a), b: m.transform_point3(b.b), r: b.r * grow, ..*b }).collect();
     let o = s.get_mut(id).unwrap();
-    o.skin = Some(Arc::new(Skin { bones }));
+    o.skin = Some(Arc::new(Skin { bones, weights:vec![], bind:vec![] }));
     o.attach = Some(with);
     Ok(())
 }
@@ -152,7 +163,9 @@ impl Scene {
     /// Bones whose model is gone go too, and a model with a bone missing lets the rest go.
     pub fn sweep(&mut self) {
         if !self.objects.iter().any(|o| o.bone.is_some() || o.skin.is_some()) { return; }
-        let live: std::collections::HashSet<u64> = self.objects.iter().filter_map(|o| o.skin.as_ref()).flat_map(|k| k.bones.iter().map(|b| b.id)).collect();
+        let mut live: std::collections::HashSet<u64> = self.objects.iter().filter_map(|o| o.skin.as_ref()).flat_map(|k| k.bones.iter().map(|b| b.id)).collect();
+        let mut todo:Vec<_>=self.objects.iter().filter(|o|o.bone.is_none()||live.contains(&o.id)).filter_map(|o|o.attach).collect();
+        while let Some(id)=todo.pop(){if live.insert(id){if let Some(parent)=self.get(id).and_then(|o|o.attach){todo.push(parent);}}}
         self.objects.retain(|o| o.bone.is_none() || live.contains(&o.id));
     }
 }
@@ -452,6 +465,27 @@ fn key(f: f32, o: &Object, p: Vec3, q: Quat) -> Key { let r = o.quat(); Key { f:
 mod t {
     use super::*;
     use crate::forge::*;
+    #[test]
+    fn studio_dog_animated_skin_round_trip() {
+        let (mut s, id) = dog();
+        let count=s.get(id).unwrap().skin.as_ref().unwrap().bones.len();
+        act(&mut s, id, &Act { kind:"Walk", from:0., to:2., times:None, amount:1., distance:4., dir:Vec3::ZERO }).unwrap();
+        let bytes=crate::io::imo_glb(&s).unwrap();
+        let objects=crate::io::template_parts(&bytes).unwrap();
+        let body=objects.iter().find(|o|o.skin.is_some()).unwrap();
+        let skin=body.skin.as_ref().unwrap();
+        assert_eq!(skin.bones.len(),count);
+        assert_eq!(skin.bind.len(),count);
+        assert_eq!(skin.weights.len(),body.mesh.pos.len());
+        assert!(skin.weights.iter().all(|(_,w)|(w.iter().sum::<f32>()-1.).abs()<0.001));
+        assert!(objects.iter().any(|o|o.bone.is_some() && o.keys.len()>1 && o.keys.iter().any(|k|k.rot.w.abs()<0.9999)));
+        let mut imported=Scene::default();
+        imported.objects=objects;
+        let bytes=crate::io::imo_glb(&imported).unwrap();
+        let (doc,_,_)=gltf::import_slice(&bytes).unwrap();
+        assert_eq!(doc.skins().next().unwrap().joints().count(),count);
+        assert!(doc.animations().next().unwrap().channels().count()>0);
+    }
     fn dog() -> (Scene, u64) {
         let limb = |a: [f32; 3], b: [f32; 3], r: f32| Blob { form: Form::Limb, at: a.into(), to: Some(b.into()), radius: r, ..Default::default() };
         let mut l = vec![limb([0.0, 0.7, 1.0], [0.0, -0.6, 1.0], 0.25), limb([0.0, -0.6, 1.1], [0.0, -1.1, 1.5], 0.15)];

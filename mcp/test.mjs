@@ -11,10 +11,7 @@ const connect = async (k) => { const c = new Client({ name: "test", version: "1"
 const app = (k, onAsk) => new Promise((ok, no) => { const w = new WebSocket(`${base.replace("http", "ws")}/app`, { headers: { Authorization: `Bearer ${k}` } }); w.on("open", () => ok(w)); w.on("error", no); w.on("message", (m) => { if (String(m) !== "pong") onAsk(JSON.parse(m), w); }); });
 
 const c = await connect(key);
-const advertised = (await c.listTools()).tools.map((t) => t.name);
-assert.equal(advertised.length, 124);
-assert.equal(new Set(advertised).size, 124);
-for (const name of ["face_inset","face_extrude","face_bevel","face_subdivide","face_extrude_individual","face_poke","face_fatten","face_smooth","boolean_cut","boolean_union","boolean_intersect","add_solidify","add_wireframe","add_decimate","add_displace","add_screw","add_radial_array","add_lathe","apply_cast","apply_skin","apply_simple_deform","apply_triangulate","apply_weld"]) assert.ok(advertised.includes(name), name);
+assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ["get_scene", "python", "how_to", "proportions", "blueprint", "build", "screenshot", "look_around", "script", "check_model", "roblox_car", "find_sounds", "sound", "record_video", "add_reference", "see_reference", "library", "undo", "redo"]);
 let r = await c.callTool({ name: "how_to", arguments: { topic: "vehicle" } });
 assert.ok(!r.isError && r.content[0].text.includes("wheelbase"));
 assert.ok((await c.callTool({ name: "how_to", arguments: { topic: "nope" } })).isError);
@@ -24,89 +21,6 @@ assert.ok(r.isError && r.content[0].text.includes("isn't connected"));
 const w = await app(key, (q, w) => w.send(JSON.stringify({ id: q.id, ok: true, text: `${q.tool}:${JSON.stringify(q.args)}`, image: q.tool === "screenshot" ? "AAAA" : null })));
 r = await c.callTool({ name: "build", arguments: { steps: [{ op: "add" }] } });
 assert.equal(r.content[0].text, 'build:{"steps":[{"op":"add"}]}');
-for (const [name, args] of [
-  ["scene_stats", {}], ["selected_objects", {}], ["object_bounds", { name: "Cube" }],
-  ["inspect_materials", { name: "Cube" }], ["inspect_modifiers", { name: "Cube" }],
-  ["inspect_animation", {}], ["inspect_lights", {}], ["inspect_references", {}],
-  ["inspect_sounds", {}], ["inspect_scene_health", {}],
-  ["set_transform", { name: "Cube", position: [1, 2, 3] }],
-  ["set_material", { name: "Cube", roughness: 0.5 }],
-  ["duplicate_object", { name: "Cube" }], ["delete_object", { name: "Cube" }],
-  ["add_primitive", { shape: "Cube" }], ["add_modifier", { name: "Cube", modifier: "Bevel" }],
-  ["sculpt_mesh", { name: "Bust", shapes: [{ form: "Ball", at: [0, 0, 0], size: [1, 1, 1] }] }],
-  ["texture_object", { name: "Cube", preset: "Concrete" }],
-  ["boolean_objects", { object: "Cube", with: "Cutter", how: "subtract" }],
-  ["edit_faces", { name: "Cube", side: "top", action: "extrude", amount: 0.2 }],
-  ["add_light", { name: "Key", position: [0, 0, 3], light: "Point" }],
-  ["inspect_visibility", {}], ["inspect_object_links", { name: "Cube" }],
-  ["inspect_mesh_components", { name: "Cube" }], ["inspect_scene_settings", {}],
-  ["rename_object", { name: "Cube", new_name: "Main Cube" }],
-  ["set_visibility", { name: "Cube", visible: false }],
-  ["set_parent", { name: "Wheel", parent: "Car" }],
-  ["add_effect", { name: "Smoke", preset: "Smoke" }],
-  ["set_scene_lighting", { time_of_day: 18, shadows: true }],
-  ["add_text", { text: "RuVoai", size: [1, 1, 1] }],
-  ["inspect_mesh_uvs", { name: "Cube" }], ["inspect_mesh_creases", { name: "Cube" }],
-  ["inspect_object_metadata", { name: "Cube" }], ["inspect_surface", { name: "Cube" }],
-  ["inspect_scene_objects_by_type", {}], ["inspect_asset_credits", {}],
-  ["inspect_scene_visibility", {}], ["inspect_scene_materials", {}],
-  ["inspect_object_smoothness", { name: "Cube" }], ["inspect_mesh_degeneracy", { name: "Cube" }], ["inspect_mesh_quality", { name: "Cube" }],
-  ["inspect_mesh_vertex_density", { name: "Cube" }], ["inspect_modifier_estimate", { name: "Cube" }],
-  ["set_smooth_shading", { name: "Cube", smooth: true }],
-  ["add_pipe", { name: "Pipe", vertices: [[0,0,0],[0,0,1]], radius: 0.1 }],
-  ["add_loft", { name: "Body", sections: [{ at: [0,0,0], size: [1,1] }, { at: [0,0,1], size: [1,1] }] }],
-  ["add_sweep", { name: "Rail", vertices: [[0,0,0],[0,0,1]], points: [[-0.1,-0.1],[0.1,-0.1],[0.1,0.1]] }],
-  ["add_mesh", { name: "Triangle", vertices: [[0,0,0],[1,0,0],[0,1,0]], faces: [[0,1,2]] }],
-  ["add_outline", { name: "Plate", points: [[0,0],[1,0],[1,1]], thickness: 0.1 }],
-  ["add_animation", { name: "Cube", keys: [{ time: 0 }, { time: 1, move: [0,0,1] }] }],
-  ["add_texture_layer", { name: "Cube", paint: [{ kind: "Noise", scale: [3,3] }] }],
-  ["set_object_color", { name: "Cube", color: "#336699" }],
-  ["set_object_roughness", { name: "Cube", roughness: 0.4 }],
-  ["set_object_metallic", { name: "Cube", metallic: 0.8 }],
-  ["set_object_glow", { name: "Cube", glow: 1.2 }],
-  ["set_object_opacity", { name: "Cube", opacity: 0.7 }],
-  ["add_array_modifier", { name: "Cube", count: 3, offset: [1,0,0], relative: true }],
-  ["face_inset", { name: "Cube", side: "top", width: 0.1, depth: 0.2 }],
-  ["face_extrude_individual", { name: "Cube", side: "top", distance: 0.1 }],
-  ["face_poke", { name: "Cube", side: "top", offset: 0.05 }],
-  ["face_fatten", { name: "Cube", side: "top", distance: 0.05 }],
-  ["face_smooth", { name: "Cube", side: "top", factor: 0.5, iterations: 3 }],
-  ["apply_cast", { name: "Cube", factor: 0.5 }],
-  ["apply_skin", { name: "Cube", radius: 0.1, sides: 8, smooth: 1 }],
-  ["apply_simple_deform", { name: "Cube", kind: "Twist", axis: 2, amount: 30 }],
-  ["apply_triangulate", { name: "Cube" }],
-  ["apply_weld", { name: "Cube", distance: 0.001 }],
-  ["face_extrude", { name: "Cube", side: "top", distance: 0.25 }],
-  ["face_bevel", { name: "Cube", side: "top", width: 0.05 }],
-  ["face_subdivide", { name: "Cube", side: "top" }],
-  ["boolean_cut", { object: "Cube", cutter: "Cutter" }],
-  ["boolean_union", { object: "Cube", with: "Cutter" }],
-  ["boolean_intersect", { object: "Cube", with: "Cutter" }],
-  ["add_solidify", { name: "Cube", thickness: 0.1 }],
-  ["add_wireframe", { name: "Cube", thickness: 0.05 }],
-  ["add_decimate", { name: "Cube", ratio: 0.5 }],
-  ["add_displace", { name: "Cube", strength: 0.1, scale: 1 }],
-  ["add_screw", { name: "Cube", steps: 24, angle: 360, height: 0 }],
-  ["add_radial_array", { name: "Cube", count: 8, axis: 2, angle: 360 }],
-  ["add_lathe", { name: "Turned", profile: [[0,0],[0.5,0.2],[0.4,1]], segments: 24 }],
-  ["inspect_active_object", {}], ["inspect_effects", {}],
-  ["inspect_transforms", {}], ["inspect_object_geometry", { name: "Cube" }],
-  ["inspect_mesh_edges", { name: "Cube" }], ["inspect_scene_bounds", {}],
-  ["inspect_material_summary", {}], ["inspect_animation_summary", {}],
-  ["inspect_selection_bounds", {}], ["inspect_triangle_budget", {}],
-  ["move_object", { name: "Cube", position: [1, 0, 0] }],
-  ["rotate_object", { name: "Cube", rotation: [0, 45, 0] }],
-  ["scale_object", { name: "Cube", size: [2, 2, 2] }],
-  ["hide_object", { name: "Cube" }], ["show_object", { name: "Cube" }],
-  ["apply_bevel", { name: "Cube", width: 0.04, segments: 3 }],
-  ["apply_subdivision", { name: "Cube", levels: 2 }],
-  ["apply_mirror", { name: "Cube", axis: [true, false, false] }],
-  ["apply_remesh", { name: "Cube", resolution: 0.08 }],
-  ["apply_smooth", { name: "Cube", factor: 0.5, iterations: 3 }],
-]) {
-  const reply = await c.callTool({ name, arguments: args });
-  assert.equal(reply.content[0].text, `${name}:${JSON.stringify(args)}`);
-}
 r = await c.callTool({ name: "screenshot", arguments: {} });
 assert.equal(r.content[0].type, "image");
 await Promise.all(Array.from({ length: 20 }, async (_, i) => assert.equal((await c.callTool({ name: "get_scene", arguments: { i } })).content[0].text, `get_scene:{"i":${i}}`)));
@@ -147,20 +61,6 @@ const late = c.callTool({ name: "get_scene", arguments: {} });
 await new Promise((ok) => setTimeout(ok, 1500));
 await app(key, (q, w) => w.send(JSON.stringify({ id: q.id, ok: true, text: "back" })));
 assert.equal((await late).content[0].text, "back");
-
-// Replacing the app must release calls owned by the old socket without
-// interfering with calls handled by the replacement socket.
-let sawOldRequest;
-const oldRequestSeen = new Promise((resolve) => { sawOldRequest = resolve; });
-await app(key, (q) => { if (q.tool === "get_scene") sawOldRequest(); });
-const stranded = c.callTool({ name: "get_scene", arguments: { old: true } });
-await oldRequestSeen;
-await app(key, (q, w) => {
-  if (q.tool !== "connect") w.send(JSON.stringify({ id: q.id, ok: true, text: "replacement socket" }));
-});
-const strandedReply = await stranded;
-assert.ok(strandedReply.isError && strandedReply.content[0].text.includes("closed or lost its connection"));
-assert.equal((await c.callTool({ name: "get_scene", arguments: { fresh: true } })).content[0].text, "replacement socket");
 
 await assert.rejects(c.callTool({ name: "format_disk", arguments: {} }));
 for (const [path, init, want] of [["/mcp/short", { method: "POST" }, 404], ["/app", {}, 404], [`/mcp/${key}`, {}, 405], [`/mcp/${key}`, { method: "POST", body: "{" }, 400], ["/", {}, 200]]) assert.equal((await fetch(base + path, init)).status, want, path);

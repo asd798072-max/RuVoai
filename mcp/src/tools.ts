@@ -1,4 +1,4 @@
-// What a connected AI (ChatGPT, Claude, Gemini or any other MCP client) can do in RuVoai. The app checks every value again before using it.
+// What a connected AI (ChatGPT, Claude, Gemini or any other MCP client) can do in RuForma Studio. The app checks every value again before using it.
 import { GUIDES } from "./guides";
 
 const vec = (d: string) => ({ type: "array", items: { type: "number" }, minItems: 3, maxItems: 3, description: d });
@@ -41,7 +41,7 @@ const whole = (d: string) => ({ type: "integer", description: d });
 const yes = (d: string) => ({ type: "boolean", description: d });
 const TEXTURES = ["Brick", "Stone wall", "Cobblestone", "Concrete", "Asphalt", "Planks", "Wood", "Bark", "Grass", "Dirt", "Sand", "Snow", "Rock", "Marble", "Tiles", "Roof tiles", "Brushed metal", "Rusty metal", "Metal plates", "Fabric", "Leather", "Scales", "Fur", "Water", "Lava", "Camo"];
 const EFFECTS = ["Fire", "Smoke", "Explosion", "Sparks", "Magic", "Portal", "Aura", "Fountain", "Rain", "Snow", "Fireflies", "Confetti"];
-const VIEWS = ["front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left", "front-high", "right-high", "back-high", "left-high", "top", "low", "corner", "back corner"];
+const VIEWS = ["corner", "front", "right", "back corner", "back", "left", "top", "low"];
 /** One lump of the mesh engine. */
 const lump = {
   type: "object", additionalProperties: false,
@@ -85,17 +85,17 @@ const step = {
         "scatter: copies of an object all over the surface of on, for grass, trees, rocks and rivets. texture: a painted surface from a preset, your own paint layers or both. " +
         "rig: puts bones into a sculpted body so it bends like a real animal or person. act: makes a rigged or attached body walk, run, breathe, attack or roar with feet that stay on the ground. The reply says when each foot lands. motion: a ready motion on an object. follow: carry an object along a path, nose first. Its front, -Y, points ahead. " +
         "attach: make a part follow another, like a hand on an arm, and set the joint it turns around. animate: give an object keyframes, replacing any it had. " +
-        "car: makes a finished vehicle drivable, with a real spring and shock at every wheel. Give the body as object, wheels, and opens for a hood, doors or tailgate. Loose parts join the wheel or body they sit on by themselves. After it the user can press Drive in RuVoai and steer it. " +
-        "drive: a test drive of that car as animation, with the wheels, springs, body roll, engine and suspension sound worked out for real. act picks the course. car and drive need RuVoai 1.0.9. " +
+        "car: makes a finished vehicle drivable, with a real spring and shock at every wheel. Give the body as object, wheels, and opens for a hood, doors or tailgate. Loose parts join the wheel or body they sit on by themselves. After it the user can press Drive in RuForma Studio and steer it. " +
+        "drive: a test drive of that car as animation, with the wheels, springs, body roll, engine and suspension sound worked out for real. act picks the course. car and drive need RuForma Studio 1.0.9. " +
         "light: a lamp or spotlight. Give object to change an existing one. lighting: the sun, time of day, shadows and baseplate.",
     },
     object: str("The object to act on, by name. Needed by every op that changes an existing object."),
-    name: str("Name for the new object, or a new name when editing."),
+    name: str("Name for the new object, or a new name when editing. Use paths like Car/Body/Hood to organize nested Roblox models."),
     shape: { type: "string", enum: ["Cube", "UvSphere", "IcoSphere", "Cylinder", "Cone", "Torus", "Plane", "Circle", "Grid", "Wedge", "CornerWedge", "Pyramid", "Tube", "Capsule", "Stairs", "Arch", "Gear", "Path"], description: "For add." },
     segments: { type: "integer", description: "Roundness for add, lathe and pipe, or the number of steps, teeth or cells." },
     rings: { type: "integer", description: "For add: second detail setting on spheres, toruses and grids." },
     inner: num("For add: inner radius of a Tube, Torus, Arch or Gear, or top radius of a Cone, from 0 to 0.98."),
-    text: str("For text: what it says."),
+    text: str("For text: what it says. For mesh on RuForma 1.0.19+, pass a serialized Three.js BufferGeometry JSON string instead of vertices and faces (Y up)."),
     vertices: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 3, maxItems: 3 }, description: "For mesh: the points. For pipe, sweep, along and follow: the path, through every point given." },
     points: { type: "array", items: { type: "array", items: { type: "number" }, minItems: 2, maxItems: 2 }, description: "For outline: corners [x, y] in order, never crossing itself. It lies flat and gets thicker upward, so use rotation to stand it up. For lathe: [radius, height] pairs from one end to the other. For sweep: the cross section, [right, up] from the path." },
     radius: num("For pipe."),
@@ -196,480 +196,86 @@ const none = { type: "object", properties: {}, additionalProperties: false };
 const nameOf = (d: string) => str(d);
 
 export const TOOLS = [
-  {
-    name: "list_objects",
-    title: "Find scene objects",
-    description: "Search the live scene by object name, optionally return only selected objects. Returns real object metadata, not guessed names.",
-    inputSchema: { type: "object", properties: { query: str("Optional case-insensitive part of the object name."), selected_only: yes("Return only currently selected objects.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "scene_stats", title: "Scene statistics",
-    description: "Read exact scene totals: objects, selected and hidden items, mesh vertices/faces/triangles, modifiers, lights, effects, animation and references.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "selected_objects", title: "Read selection",
-    description: "Return the full metadata for every object currently selected in the live editor.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "object_bounds", title: "Measure object bounds",
-    description: "Return local and world-space minimum, maximum, size and center for one object, accounting for its transform.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Exact object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_materials", title: "Inspect materials",
-    description: "Read all material slots and their serialized properties for one object.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Exact object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_modifiers", title: "Inspect modifier stack",
-    description: "Read the complete enabled and disabled modifier stack for one object.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Exact object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_animation", title: "Inspect animation",
-    description: "Read the animation clip and keyframes. Optionally limit the result to one named object.",
-    inputSchema: { type: "object", properties: { name: str("Optional object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_lights", title: "Inspect scene lighting",
-    description: "Read every light's type, transform, color, power, range and cone, plus environment settings.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_references", title: "Inspect references",
-    description: "Read the reference image and video items stored in the current scene.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_sounds", title: "Inspect scene audio",
-    description: "Read the sound objects, layers, timing, looping and playback settings in the current scene.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_scene_health", title: "Audit scene health",
-    description: "Run the scene geometry audit and report floating parts, gaps, holes and mesh issues.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "set_transform", title: "Set object transform",
-    description: "Set only the supplied position, rotation and/or size values on an existing object. Unspecified values stay unchanged.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Target object."), position: vec("New world position."), rotation: vec("New Euler rotation in degrees."), size: vec("New full dimensions.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_material", title: "Set object material",
-    description: "Update the supplied base material properties on an existing object without rebuilding its mesh.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Target object."), color: str("Hex base color."), metallic: num("Metalness from 0 to 1."), roughness: num("Roughness from 0 to 1."), opacity: num("Opacity from 0 to 1."), glow: num("Emission strength.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "duplicate_object", title: "Duplicate object",
-    description: "Duplicate one existing object and optionally place the copy at a new position.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Object to duplicate."), position: vec("Optional new world position.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-  },
-  {
-    name: "delete_object", title: "Delete object",
-    description: "Delete one named object from the current scene. This is undoable.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Object to delete.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-  },
-  {
-    name: "add_primitive", title: "Add primitive",
-    description: "Create one mesh primitive with a real name, transform and optional color and segment settings.",
-    inputSchema: { type: "object", required: ["shape"], properties: { shape: { type: "string", enum: ["Cube", "UvSphere", "IcoSphere", "Cylinder", "Cone", "Torus", "Plane", "Circle", "Grid", "Wedge", "CornerWedge", "Pyramid", "Tube", "Capsule", "Stairs", "Arch", "Gear", "Path"] }, name: str("Object name."), position: vec("World position."), size: vec("Full dimensions."), rotation: vec("Euler rotation in degrees."), color: str("Hex base color."), segments: whole("Radial or linear detail."), rings: whole("Secondary detail.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_modifier", title: "Add modifier",
-    description: "Add a non-destructive modifier to an existing mesh. Use settings appropriate to the selected modifier.",
-    inputSchema: { type: "object", required: ["name", "modifier"], properties: { name: str("Target object."), modifier: { type: "string", enum: ["Subsurf", "Mirror", "Array", "RadialArray", "Solidify", "Bevel", "Decimate", "Remesh", "Smooth", "SimpleDeform", "Displace", "Cast", "Wireframe", "Skin", "Screw", "Triangulate", "Weld"] }, settings: { type: "object", description: "Modifier-specific settings. For example Subsurf {levels:2}, Bevel {width:0.04,segs:3}, Remesh {res:0.08}, Smooth {factor:0.5,iters:3}." } }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "sculpt_mesh", title: "Create sculpted mesh",
-    description: "Create one continuous blended sculpt surface from ordered additive, subtractive, keep and paint shapes. Use broad forms first, then anatomy and small forms.",
-    inputSchema: { type: "object", required: ["name", "shapes"], properties: { name: str("New sculpt name."), position: vec("World position."), color: str("Base color."), detail: whole("Surface resolution, normally 100 to 160."), blend: num("Blend distance between forms."), shapes: { type: "array", items: lump, minItems: 1, maxItems: 200 } }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "texture_object", title: "Texture object",
-    description: "Apply a procedural material preset and optional layered paint recipe to an existing object.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Target object."), preset: { type: "string", enum: TEXTURES }, base: str("Base tint in hex."), repeat: num("Real-world repeat size."), paint: { type: "array", items: paint, maxItems: 12 } }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "boolean_objects", title: "Boolean two objects",
-    description: "Subtract, union or intersect two meshes. The second object is consumed by the operation.",
-    inputSchema: { type: "object", required: ["object", "with"], properties: { object: str("Main mesh to keep."), with: str("Cutter or second mesh."), how: { type: "string", enum: ["subtract", "union", "intersect"] } }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-  },
-  {
-    name: "edit_faces", title: "Edit mesh faces",
-    description: "Select faces by their local direction and extrude, inset, bevel, subdivide or delete them.",
-    inputSchema: { type: "object", required: ["name", "side", "action"], properties: { name: str("Target mesh."), side: { type: "string", enum: ["top", "bottom", "left", "right", "front", "back", "all"] }, action: { type: "string", enum: ["extrude", "scale", "inset", "bevel", "subdivide", "delete"] }, amount: num("Distance, scale or width."), far_only: yes("Only the outermost faces in that direction.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-  },
-  {
-    name: "add_light", title: "Add light",
-    description: "Create a point light or spotlight with position, direction, color, power, range and cone angle.",
-    inputSchema: { type: "object", required: ["name", "position", "light"], properties: { name: str("Light name."), position: vec("World position."), rotation: vec("Euler rotation in degrees."), light: { type: "string", enum: ["Point", "Spot"] }, color: str("Hex color."), brightness: num("Power, normally 1 to 5."), range: num("Reach in scene units."), angle: num("Spot cone width in degrees.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "inspect_visibility", title: "Inspect visibility",
-    description: "List all scene objects with their visibility and current selection state.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_object_links", title: "Inspect object hierarchy",
-    description: "Read an object's parent, children and local attachment joint.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_mesh_components", title: "Inspect mesh components",
-    description: "Find disconnected vertex components and report their vertex counts, largest first.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_scene_settings", title: "Inspect scene settings",
-    description: "Read environment lighting, animation clip settings and object count.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "rename_object", title: "Rename object",
-    description: "Rename one object without changing its geometry or transform.",
-    inputSchema: { type: "object", required: ["name", "new_name"], properties: { name: str("Current exact name."), new_name: str("New object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_visibility", title: "Set object visibility",
-    description: "Show or hide one object in the scene without deleting it.",
-    inputSchema: { type: "object", required: ["name", "visible"], properties: { name: str("Object name."), visible: yes("True to show, false to hide.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_parent", title: "Attach object to parent",
-    description: "Attach one object to another so it follows the parent, optionally setting the joint position.",
-    inputSchema: { type: "object", required: ["name", "parent"], properties: { name: str("Child object name."), parent: str("Parent object name."), joint: vec("Optional world-space joint position.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_effect", title: "Add particle effect",
-    description: "Create a named particle effect using a built-in preset and optional custom particle layers.",
-    inputSchema: { type: "object", required: ["name", "preset"], properties: { name: str("Effect name."), preset: { type: "string", enum: EFFECTS }, position: vec("World position."), layers: { type: "array", items: layer, maxItems: 20 }, length: num("Loop duration in seconds."), scale: num("Overall effect scale.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_scene_lighting", title: "Set scene lighting",
-    description: "Set time of day, sun strength, shadow state and baseplate visibility.",
-    inputSchema: { type: "object", properties: { time_of_day: num("Hour from 0 to 24."), sun: num("Sun strength."), shadows: yes("Enable shadows."), baseplate: yes("Show the baseplate.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_text", title: "Create 3D text",
-    description: "Create an editable 3D text object with position, size and color.",
-    inputSchema: { type: "object", required: ["text"], properties: { name: str("Object name."), text: str("Text content."), position: vec("World position."), size: vec("Optional full dimensions for the text object."), color: str("Hex color.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "inspect_active_object", title: "Inspect active object",
-    description: "Read the full live metadata for the current active object without needing its name.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_effects", title: "Inspect particle effects",
-    description: "Read all particle effects, their transforms, scale and layer settings.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_transforms", title: "Inspect transforms",
-    description: "Read position, rotation and dimensions for all objects or one named object.",
-    inputSchema: { type: "object", properties: { name: str("Optional exact object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_object_geometry", title: "Inspect object geometry",
-    description: "Read vertex, face and triangle counts, local bounds, modifier count and skin state for one mesh.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_mesh_edges", title: "Inspect mesh edge defects",
-    description: "Report exact boundary and non-manifold edge counts, plus up to 500 example edge index pairs.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_scene_bounds", title: "Measure scene bounds",
-    description: "Return the combined world-space bounds of all visible mesh objects.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_material_summary", title: "Summarize scene materials",
-    description: "List material slots for every object, including color, metallic, roughness and texture names.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_animation_summary", title: "Summarize animation",
-    description: "Return total animated object count, keyframe count, clip length and looping state.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_selection_bounds", title: "Measure selected objects",
-    description: "Return the combined world-space bounds and center of the current visible mesh selection.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_triangle_budget", title: "Inspect triangle budget",
-    description: "List base triangle counts and modifier counts per mesh, largest meshes first, plus a scene total.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "move_object", title: "Move object",
-    description: "Set an object's world position while leaving its rotation and size unchanged.",
-    inputSchema: { type: "object", required: ["name", "position"], properties: { name: str("Object name."), position: vec("New world position.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "rotate_object", title: "Rotate object",
-    description: "Set an object's Euler rotation in degrees while leaving its position and size unchanged.",
-    inputSchema: { type: "object", required: ["name", "rotation"], properties: { name: str("Object name."), rotation: vec("New Euler rotation in degrees.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "scale_object", title: "Resize object",
-    description: "Set an object's full dimensions while leaving its position and rotation unchanged.",
-    inputSchema: { type: "object", required: ["name", "size"], properties: { name: str("Object name."), size: vec("New full dimensions.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "hide_object", title: "Hide object",
-    description: "Hide one object without deleting it.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "show_object", title: "Show object",
-    description: "Make one hidden object visible again.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "apply_bevel", title: "Apply bevel modifier",
-    description: "Add a non-destructive bevel modifier with a chosen width and segment count.",
-    inputSchema: { type: "object", required: ["name", "width"], properties: { name: str("Mesh object name."), width: num("Bevel width."), segments: whole("Bevel segments, normally 2 to 4.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "apply_subdivision", title: "Apply subdivision modifier",
-    description: "Add a non-destructive Catmull-Clark subdivision modifier.",
-    inputSchema: { type: "object", required: ["name", "levels"], properties: { name: str("Mesh object name."), levels: whole("Subdivision levels, normally 1 or 2.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "apply_mirror", title: "Apply mirror modifier",
-    description: "Add a live mirror modifier on the selected local axes.",
-    inputSchema: { type: "object", required: ["name", "axis"], properties: { name: str("Mesh object name."), axis: { type: "array", items: { type: "boolean" }, minItems: 3, maxItems: 3, description: "Mirror X, Y and Z axes." } }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "apply_remesh", title: "Apply remesh modifier",
-    description: "Add a remesh modifier at the requested voxel resolution.",
-    inputSchema: { type: "object", required: ["name", "resolution"], properties: { name: str("Mesh object name."), resolution: num("Voxel resolution; smaller values create more detail.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "apply_smooth", title: "Apply smooth modifier",
-    description: "Add a non-destructive mesh smoothing modifier with factor and iteration count.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name."), factor: num("Smoothing factor from 0 to 1."), iterations: whole("Number of smoothing iterations.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "inspect_mesh_uvs", title: "Inspect UV coordinates",
-    description: "Audit UV coordinate count, missing corners, non-finite coordinates and coordinates outside the 0 to 1 tile.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_mesh_creases", title: "Inspect edge creases",
-    description: "Read crease edge count, average crease weight and maximum crease weight.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_object_metadata", title: "Inspect object metadata",
-    description: "Read primitive identity, external mesh asset id, source credit, lock state, visibility and smooth angle.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_surface", title: "Inspect surface shading",
-    description: "Read smooth and flat face counts, material slot count and object smooth angle.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_scene_objects_by_type", title: "Count scene object types",
-    description: "Count mesh objects, lights, particle effects and bones in the current scene.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_asset_credits", title: "Inspect asset credits",
-    description: "List imported assets that carry source credits or external mesh asset identifiers.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_scene_visibility", title: "Inspect scene visibility",
-    description: "Read visible, hidden and selected object counts in the current scene.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_scene_materials", title: "Inspect all scene materials",
-    description: "Read every material slot in the scene, including names, colors, metalness, roughness, emission and texture.",
-    inputSchema: none, annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_object_smoothness", title: "Inspect object smoothness",
-    description: "Read smooth and flat polygon counts and the smooth shading angle for one mesh.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_mesh_degeneracy", title: "Inspect degenerate faces",
-    description: "Count faces with fewer than three corners or near-zero area.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_mesh_quality", title: "Run mesh quality audit",
-    description: "Audit one mesh for invalid vertex positions and face indices, degenerate faces, open boundaries, non-manifold edges, isolated vertices and zero-length edges. Returns a quality_ok flag and exact counts.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_mesh_vertex_density", title: "Inspect vertex density",
-    description: "Measure mesh bounds volume and vertex density to help identify over-dense or under-resolved areas.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "inspect_modifier_estimate", title: "Estimate evaluated triangles",
-    description: "Estimate evaluated triangle count after the current modifier stack and flag potentially expensive stacks.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Mesh object name.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "set_smooth_shading", title: "Set smooth shading",
-    description: "Set the smooth-shading flag on an object without changing its geometry.",
-    inputSchema: { type: "object", required: ["name", "smooth"], properties: { name: str("Object name."), smooth: yes("True for smooth shading, false for flat.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_pipe", title: "Create pipe mesh",
-    description: "Create a round mesh tube along a 3D path, useful for hoses, rails, cables and pipes.",
-    inputSchema: { type: "object", required: ["vertices", "radius"], properties: { name: str("Object name."), vertices: { type: "array", minItems: 2, items: vec("Path point.") }, radius: num("Tube radius."), segments: whole("Radial segments."), color: str("Hex color.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_loft", title: "Create lofted mesh",
-    description: "Create a smooth body through cross sections, ideal for car bodies, hulls, wings and shaped shells.",
-    inputSchema: { type: "object", required: ["sections"], properties: { name: str("Object name."), sections: { type: "array", minItems: 2, maxItems: 200, items: section }, curved: yes("Smooth between sections."), color: str("Hex color.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_sweep", title: "Create swept mesh",
-    description: "Sweep a 2D cross-section along a 3D path to create trims, rails, road barriers and shaped tubing.",
-    inputSchema: { type: "object", required: ["vertices", "points"], properties: { name: str("Object name."), vertices: { type: "array", minItems: 2, items: vec("Path point.") }, points: { type: "array", minItems: 2, items: pair("Cross-section point [right, up].") }, closed: yes("Close the path."), curved: yes("Smooth the path."), color: str("Hex color.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_mesh", title: "Create custom mesh",
-    description: "Create a mesh from explicit vertices and polygon faces. Face indices start at zero.",
-    inputSchema: { type: "object", required: ["vertices", "faces"], properties: { name: str("Object name."), vertices: { type: "array", minItems: 3, items: vec("Vertex position.") }, faces: { type: "array", minItems: 1, items: { type: "array", minItems: 3, items: { type: "integer" } } }, color: str("Hex color.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_outline", title: "Create extruded outline",
-    description: "Create a solid mesh from a flat 2D polygon outline and a thickness value.",
-    inputSchema: { type: "object", required: ["points", "thickness"], properties: { name: str("Object name."), points: { type: "array", minItems: 3, items: pair("Outline corner [x, y].") }, thickness: num("Extrusion thickness."), position: vec("World position."), rotation: vec("Euler rotation in degrees."), color: str("Hex color.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_animation", title: "Animate object",
-    description: "Set an object's keyframes and clip length, optionally looping the resulting animation.",
-    inputSchema: { type: "object", required: ["name", "keys"], properties: { name: str("Object name."), keys: { type: "array", minItems: 1, maxItems: 1000, items: { type: "object", required: ["time"], properties: { time: num("Seconds from clip start."), move: vec("Position offset."), turn: vec("Rotation in degrees."), scale: vec("Scale multiplier."), ease: { type: "string", enum: ["Linear", "Sine", "Quad", "Cubic", "Expo", "Back", "Bounce", "Elastic", "Hold"] }, way: { type: "string", enum: ["In", "Out", "InOut"] } }, additionalProperties: false } }, length: num("Clip duration in seconds."), looped: yes("Loop the clip.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_texture_layer", title: "Add procedural texture layers",
-    description: "Apply a base tint and multiple procedural texture layers to an existing object's material.",
-    inputSchema: { type: "object", required: ["name", "paint"], properties: { name: str("Target object."), base: str("Base tint in hex."), repeat: num("World-space repeat size."), paint: { type: "array", minItems: 1, maxItems: 12, items: paint } }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_object_color", title: "Set object color",
-    description: "Change only the base color of one object.",
-    inputSchema: { type: "object", required: ["name", "color"], properties: { name: str("Object name."), color: str("Hex color.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_object_roughness", title: "Set object roughness",
-    description: "Change only the roughness of one object's material.",
-    inputSchema: { type: "object", required: ["name", "roughness"], properties: { name: str("Object name."), roughness: num("Roughness from 0 to 1.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_object_metallic", title: "Set object metalness",
-    description: "Change only the metallic value of one object's material.",
-    inputSchema: { type: "object", required: ["name", "metallic"], properties: { name: str("Object name."), metallic: num("Metalness from 0 to 1.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_object_glow", title: "Set object emission",
-    description: "Change only the emission strength of one object's material.",
-    inputSchema: { type: "object", required: ["name", "glow"], properties: { name: str("Object name."), glow: num("Emission strength.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "set_object_opacity", title: "Set object opacity",
-    description: "Change only the opacity of one object's material.",
-    inputSchema: { type: "object", required: ["name", "opacity"], properties: { name: str("Object name."), opacity: num("Opacity from 0 to 1.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "add_array_modifier", title: "Add array modifier",
-    description: "Add a non-destructive repeated-copy modifier with count, offset and relative positioning.",
-    inputSchema: { type: "object", required: ["name", "count"], properties: { name: str("Mesh object name."), count: whole("Number of copies."), offset: vec("Relative or absolute XYZ offset."), relative: yes("Interpret offset relative to object dimensions.") }, additionalProperties: false },
-    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
-  },
-  {
-    name: "inspect_object",
-    title: "Inspect one object",
-    description: "Read the exact live properties of one named object: transform, dimensions, material color, modifiers, face count, visibility and attachment data.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Exact object name, case-insensitive.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "mesh_topology",
-    title: "Inspect mesh topology",
-    description: "Measure the actual mesh of a named object: vertices, faces, edges, open boundary edges, non-manifold edges and isolated vertices. Use before and after sculpting to catch topology problems.",
-    inputSchema: { type: "object", required: ["name"], properties: { name: str("Name of a mesh object.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
+  {name:"send_to_imo",title:"Send model to Imno",description:"Send visible geometry, textures and clips once to the user-paired Imno inbox. Requires explicit in-app permission. Never request passwords or codes.",inputSchema:{type:"object",properties:{},additionalProperties:false},annotations:{readOnlyHint:false,openWorldHint:true}},
+  {
+    "name": "scenes",
+    "title": "Camera scenes",
+    "description": "RuForma Studio 1.0.23+. List, set, play or clear the saved camera sequence. Use list before editing. Set replaces all shots in one undo step. Frame numbers at 60 fps, Z up. Move smoothly to the next shot unless cut is true. After set, use record_video with orbit 0 and no explicit camera to film the sequence.",
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "action"
+      ],
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": [
+            "list",
+            "set",
+            "play",
+            "clear"
+          ]
+        },
+        "shots": {
+          "type": "array",
+          "maxItems": 100,
+          "items": {
+            "type": "object",
+            "required": [
+              "frame",
+              "eye",
+              "target",
+              "fov"
+            ],
+            "properties": {
+              "frame": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 7200
+              },
+              "eye": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "target": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                },
+                "minItems": 3,
+                "maxItems": 3
+              },
+              "fov": {
+                "type": "number",
+                "minimum": 10,
+                "maximum": 110
+              },
+              "cut": {
+                "type": "boolean"
+              },
+              "name": {
+                "type": "string",
+                "maxLength": 40
+              }
+            }
+          }
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "openWorldHint": false
+    }
   },
   {
     name: "get_scene",
     title: "Read the scene",
-    description: "List every object in the open RuVoai project with its name, position, rotation, size, color, modifiers and face count.",
+    description: "List every object in the open RuForma Studio project with its name, position, rotation, size, color, modifiers and face count.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -677,12 +283,12 @@ export const TOOLS = [
     name: "python",
     title: "Model with Python",
     description:
-      "The best way to build anything detailed: Blender's Python, run inside RuVoai. bpy, bmesh, mathutils and math work as in Blender: meshes, curves, text, materials with Principled BSDF, all usual modifiers and operators, booleans, keyframes. A whole car, house or machine of hundreds of parts fits in one script, and the user watches it grow part by part.\n" +
+      "The best way to build anything detailed: Blender's Python, run inside RuForma Studio. bpy, bmesh, mathutils and math work as in Blender: meshes, curves, text, materials with Principled BSDF, all usual modifiers and operators, booleans, keyframes. A whole car, house or machine of hundreds of parts fits in one script, and the user watches it grow part by part.\n" +
       "import real adds shaping tools that save most of the typing. They return ordinary Blender objects:\n" +
       "real.mat('#7a1020', metallic, roughness, glow, alpha). Give it, or a hex color, as material below.\n" +
       "real.loft(name, sections, material, mirror=True): a skin over cross sections, each a list of [x, y, z]. With mirror they are only the +X half from bottom middle to top middle. For bodies, hulls, wings, bottles, limbs.\n" +
       "real.body(name, lines, material, along, across, creases, shape): the best start for a car, boat or helmet. One seamless smooth skin drawn with 6 to 9 guide lines, from the sill up to the roof. Each line runs from the middle of the front (x = 0) around the +X side to the middle of the back, all with the same number of points. creases are the numbers of lines that stay sharp, shape(p) can bulge it for fenders.\n" +
-      "s = real.on(body), then s.split(body, outline, side, name, gap, depth, material, sink): cuts a door, hood, tailgate or window out of the skin and gives it back as its own part that follows the same curve, with a real gap. Needs RuVoai 1.0.9, like real.body.\n" +
+      "s = real.on(body), then s.split(body, outline, side, name, gap, depth, material, sink): cuts a door, hood, tailgate or window out of the skin and gives it back as its own part that follows the same curve, with a real gap. Needs RuForma Studio 1.0.9, like real.body.\n" +
       "real.sheet(name, f, across, along, thickness, material): f(u, v) gives [x, y, z] for 0 to 1. For bent sheet metal, hoods, cloth, terrain. real.rib(t, start, end) is a soft step to press ribs and domes into it.\n" +
       "real.sweep(name, path, profile, material, closed): profile is a radius, a function of 0 to 1 for tapering, or [right, up] points. For pipes, hoses, horns, rails, trims, gutters.\n" +
       "real.lathe(name, [[radius, height], ...], material, at, axis): rims, tires, lamps, columns, knobs.\n" +
@@ -719,7 +325,7 @@ export const TOOLS = [
     name: "build",
     title: "Build",
     description:
-      "Add and change objects in RuVoai. Give all the steps for one idea together: they run in order and undo as one. If a step fails, nothing is changed and the reply names the step. " +
+      "Add and change objects in RuForma Studio. Give all the steps for one idea together: they run in order and undo as one. If a step fails, nothing is changed and the reply names the step. " +
       "Model real meshes: one object can be extruded, scaled, inset, beveled and cut many times. The reply already holds a picture from two sides and lists floating parts and holes, so there is no need to ask for them. Send big batches: one detailed build is much faster than many small ones.",
     inputSchema: { type: "object", required: ["steps"], properties: { steps: { type: "array", minItems: 1, maxItems: 200, items: step }, look: yes("Set false to skip the picture and check, when more builds follow at once.") }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
@@ -727,22 +333,15 @@ export const TOOLS = [
   {
     name: "screenshot",
     title: "See the 3D view",
-    description: "Take a picture of the 3D view. Choosing a view other than current moves the user's camera and frames the whole scene. Give time to freeze animations and particle effects at that moment.",
+    description: "Take a picture of the 3D view. On RuForma 1.0.20+, a named view moves your floating camera cube and leaves the user's camera in place. Give time to freeze animations and particle effects at that moment.",
     inputSchema: { type: "object", properties: { view: { type: "string", enum: ["current", "corner", "front", "back", "left", "right", "top"], default: "current" }, time: num("Seconds into the animation or effects, such as 0.3 for the peak of an explosion. Pauses them there.") }, additionalProperties: false },
-    annotations: { readOnlyHint: true, openWorldHint: false },
-  },
-  {
-    name: "capture_turntable",
-    title: "Capture every angle",
-    description: "Capture a sixteen-view inspection sheet around the selected model: eight horizontal directions, elevated views, top and low views. The user's camera stays where it is. Use this before refining a vehicle or detailed asset so the AI can inspect the silhouette, panels, roof, underside and hidden sides.",
-    inputSchema: { type: "object", properties: { object: nameOf("The object to center and inspect. Omit for the whole scene.") }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
     name: "look_around",
     title: "Look from all sides",
     description: "See the model from several sides in one picture, or from exactly where you like with from and at. The user's own view doesn't move. The best way to check your work.",
-    inputSchema: { type: "object", properties: { views: { type: "array", items: { type: "string", enum: VIEWS }, maxItems: 16, description: "Six useful sides by default. Give one for a bigger picture." }, object: nameOf("Fill the picture with this object."), from: vec("Where the camera stands. Give at too."), at: vec("What it looks at."), time: num("Seconds into the animation and effects.") }, additionalProperties: false },
+    inputSchema: { type: "object", properties: { views: { type: "array", items: { type: "string", enum: VIEWS }, maxItems: 9, description: "Six useful sides by default. Give one for a bigger picture." }, object: nameOf("Fill the picture with this object."), from: vec("Where the camera stands. Give at too."), at: vec("What it looks at."), time: num("Seconds into the animation and effects.") }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
@@ -766,7 +365,7 @@ export const TOOLS = [
   {
     name: "roblox_car",
     title: "Get the car's Roblox code",
-    description: "The Luau script that makes the car in the scene drive in Roblox: springs at every wheel, steering, a driver's seat, hood and doors that open, and a bumpy test track. Use the car op first. Give the user the whole script with these steps: export the car as GLB in RuVoai, import it in Studio with Import 3D, put the script in a Script inside the model, press Play. The user can also save it themselves in RuVoai under Export, LUAU. Needs RuVoai 1.0.9.",
+    description: "The Luau script that makes the car in the scene drive in Roblox: springs at every wheel, steering, a driver's seat, hood and doors that open, and a bumpy test track. Use the car op first. Give the user the whole script with these steps: export the car as GLB in RuForma Studio, import it in Studio with Import 3D, put the script in a Script inside the model, press Play. The user can also save it themselves in RuForma Studio under Export, LUAU. Needs RuForma Studio 1.0.9.",
     inputSchema: none,
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
@@ -815,33 +414,10 @@ export const TOOLS = [
     inputSchema: { type: "object", properties: { kind: { type: "string", enum: ["all", "textures", "sounds", "effects"] }, name: str("One preset.") }, additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
-  { name: "face_inset", title: "Inset a face region", description: "Create a real inset border on the selected directional face region, optionally pushing it inward to form a recessed panel or pocket.", inputSchema: { type: "object", required: ["name","side","width"], properties: { name: nameOf("Target mesh."), side: { type: "string", enum: ["top","bottom","left","right","front","back","all"] }, width: num("Inset border width in object units."), depth: num("Optional inward depth; use a negative value for a raised panel."), far_only: yes("Only use the outermost faces in that direction.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "face_extrude", title: "Extrude face region", description: "Extrude a real face region and create connecting side walls. Supports directional and outermost-face selection for stepped hard-surface forms.", inputSchema: { type: "object", required: ["name","side","distance"], properties: { name: nameOf("Target mesh."), side: { type: "string", enum: ["top","bottom","left","right","front","back","all"] }, distance: num("Extrusion distance; negative values move inward."), far_only: yes("Only the outermost faces in that direction.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "face_bevel", title: "Bevel face region", description: "Round the boundary edges of a directional face region using a multi-segment bevel.", inputSchema: { type: "object", required: ["name","side","width"], properties: { name: nameOf("Target mesh."), side: { type: "string", enum: ["top","bottom","left","right","front","back","all"] }, width: num("Bevel width in object units."), far_only: yes("Only use the outermost faces in that direction.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "face_subdivide", title: "Subdivide face region", description: "Add actual mesh topology to a directional face region for later shaping and sculpt preparation.", inputSchema: { type: "object", required: ["name","side"], properties: { name: nameOf("Target mesh."), side: { type: "string", enum: ["top","bottom","left","right","front","back","all"] }, far_only: yes("Only use the outermost faces in that direction.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "boolean_cut", title: "Cut a true cavity", description: "Subtract the cutter mesh from the target mesh to create an actual opening, slot, channel or recessed cavity. Cutter remains available for inspection.", inputSchema: { type: "object", required: ["object","cutter"], properties: { object: nameOf("Mesh to cut."), cutter: nameOf("Separate cutter mesh.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "boolean_union", title: "Join intersecting volumes", description: "Union two mesh volumes into one continuous boolean result, removing their internal intersection surfaces.", inputSchema: { type: "object", required: ["object","with"], properties: { object: nameOf("First mesh."), with: nameOf("Second mesh.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "boolean_intersect", title: "Keep boolean intersection", description: "Keep only the overlapping volume shared by two mesh objects.", inputSchema: { type: "object", required: ["object","with"], properties: { object: nameOf("First mesh."), with: nameOf("Second mesh.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "add_solidify", title: "Give a surface wall thickness", description: "Add a non-destructive Solidify modifier to turn an open surface into a shell with controllable wall thickness.", inputSchema: { type: "object", required: ["name","thickness"], properties: { name: nameOf("Target surface."), thickness: num("Wall thickness in object units.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "add_wireframe", title: "Convert surfaces to wireframe", description: "Add a non-destructive Wireframe modifier that creates real struts along mesh edges.", inputSchema: { type: "object", required: ["name","thickness"], properties: { name: nameOf("Target mesh."), thickness: num("Strut thickness.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "add_decimate", title: "Reduce mesh complexity", description: "Add a non-destructive Decimate modifier to reduce polygon count while preserving the overall silhouette as much as possible.", inputSchema: { type: "object", required: ["name","ratio"], properties: { name: nameOf("Target mesh."), ratio: num("Keep ratio from 0.01 to 1.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "add_displace", title: "Displace mesh surface", description: "Add a procedural Displace modifier for controlled surface relief, tread, grain and broad shape variation.", inputSchema: { type: "object", required: ["name","strength","scale"], properties: { name: nameOf("Target mesh."), strength: num("Displacement strength."), scale: num("Pattern scale.") , seed: whole("Deterministic pattern seed.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "add_screw", title: "Revolve profile into geometry", description: "Add a Screw modifier to revolve an open profile around an axis, producing lathed parts, threaded forms and rotational surfaces.", inputSchema: { type: "object", required: ["name","steps"], properties: { name: nameOf("Target profile mesh."), steps: whole("Revolution resolution."), angle: num("Revolution angle in degrees."), height: num("Axial travel during revolution.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "add_radial_array", title: "Repeat around an axis", description: "Add a radial array modifier for evenly spaced repeated geometry around X, Y or Z.", inputSchema: { type: "object", required: ["name","count","axis"], properties: { name: nameOf("Target mesh."), count: whole("Number of copies."), axis: { type: "integer", enum: [0,1,2] }, angle: num("Total rotation angle in degrees.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "add_lathe", title: "Create rotational solid", description: "Create a watertight rotational mesh from a radius-height profile. Useful for tires, rollers, knobs, pipes, vessels and machined forms.", inputSchema: { type: "object", required: ["name","profile"], properties: { name: nameOf("New mesh name."), profile: { type: "array", minItems: 2, maxItems: 256, items: pair("Radius and height.") }, segments: whole("Radial resolution, 3 to 128."), color: str("Optional hex color.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "face_extrude_individual", title: "Extrude faces separately", description: "Extrude each selected directional face independently, keeping separate side walls for repeated panel and tread-like geometry.", inputSchema: { type: "object", required: ["name","side","distance"], properties: { name: nameOf("Target mesh."), side: { type: "string", enum: ["top","bottom","left","right","front","back","all"] }, distance: num("Extrusion distance."), far_only: yes("Only outermost faces.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "face_poke", title: "Poke selected faces", description: "Add a center vertex to each selected face and connect it to the face boundary, creating real radial topology for shaping.", inputSchema: { type: "object", required: ["name","side"], properties: { name: nameOf("Target mesh."), side: { type: "string", enum: ["top","bottom","left","right","front","back","all"] }, offset: num("Move the new center along the face normal.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "face_fatten", title: "Shrink or fatten face region", description: "Move selected face-region vertices along their normals to create controlled raised or recessed surface forms.", inputSchema: { type: "object", required: ["name","side","distance"], properties: { name: nameOf("Target mesh."), side: { type: "string", enum: ["top","bottom","left","right","front","back","all"] }, distance: num("Positive pushes outward; negative pulls inward."), far_only: yes("Only outermost faces.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "face_smooth", title: "Smooth face-region vertices", description: "Relax selected face-region vertices over multiple iterations to remove uneven surface transitions while retaining the overall form.", inputSchema: { type: "object", required: ["name","side"], properties: { name: nameOf("Target mesh."), side: { type: "string", enum: ["top","bottom","left","right","front","back","all"] }, factor: num("Smoothing strength from 0 to 1."), iterations: whole("Number of smoothing passes.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false } },
-  { name: "apply_cast", title: "Cast mesh toward a sphere", description: "Add a non-destructive Cast modifier that blends the mesh toward a spherical form.", inputSchema: { type: "object", required: ["name","factor"], properties: { name: nameOf("Target mesh."), factor: num("Blend factor from 0 to 1.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "apply_skin", title: "Generate skin around edges", description: "Add a Skin modifier that turns an edge skeleton into a volumetric mesh with adjustable radius and smoothness.", inputSchema: { type: "object", required: ["name","radius"], properties: { name: nameOf("Edge-based mesh."), radius: num("Base radius."), sides: whole("Radial sides, 3 to 32."), smooth: whole("Smoothing levels.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "apply_simple_deform", title: "Bend or twist mesh", description: "Add a non-destructive deformation modifier for controlled twist, bend, taper or stretch along an axis.", inputSchema: { type: "object", required: ["name","kind","axis","amount"], properties: { name: nameOf("Target mesh."), kind: { type: "string", enum: ["Twist","Bend","Taper","Stretch"] }, axis: { type: "integer", enum: [0,1,2] }, amount: num("Deformation amount; degrees for twist and bend.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "apply_triangulate", title: "Triangulate mesh", description: "Add a Triangulate modifier to convert polygon faces into triangles for export and downstream mesh workflows.", inputSchema: { type: "object", required: ["name"], properties: { name: nameOf("Target mesh.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
-  { name: "apply_weld", title: "Weld nearby vertices", description: "Add a Weld modifier that merges vertices within a configurable distance to clean coincident geometry.", inputSchema: { type: "object", required: ["name","distance"], properties: { name: nameOf("Target mesh."), distance: num("Merge threshold in object units.") }, additionalProperties: false }, annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false } },
   {
     name: "undo",
     title: "Undo",
-    description: "Undo the last change in RuVoai. It may be one the user made, so only use it right after your own build.",
+    description: "Undo the last change in RuForma Studio. It may be one the user made, so only use it right after your own build.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
@@ -855,8 +431,8 @@ export const TOOLS = [
 ];
 
 export const INSTRUCTIONS =
-  "RuVoai is a 3D modeling app running on the user's computer. Its MCP server exposes 123 dedicated tools: 50 read-only inspection tools and 73 scene-writing tools. Z is up, the front faces -Y, and right is +X. The floor is at z = 0, and positions are object centers, so a 2-unit cube resting on the floor sits at z = 1. " +
-  "Call get_scene before changing an existing scene. Use scene_stats for a compact inventory, selected_objects for the active selection, object_bounds for world-space measurements, inspect_materials and inspect_modifiers before changing surface or geometry stacks, inspect_mesh_components and mesh_topology before repairing meshes, and inspect_scene_health after a major build. Use the focused write tools for small precise edits: face_inset, face_extrude, face_extrude_individual, face_bevel, face_poke, face_fatten, face_smooth, boolean_cut, boolean_union, boolean_intersect, add_solidify, add_wireframe, add_decimate, add_displace, add_screw, add_radial_array, add_lathe, apply_cast, apply_skin, apply_simple_deform, apply_triangulate and apply_weld. Use build or script for complex assets and batches. For AI visual review, capture_turntable takes sixteen views without moving the user's camera; compare it with proportions and blueprint, then repair the actual mesh rather than adding decorative parts to hide mistakes.\n\n" +
+  "RuForma Studio is a 3D modeling app running on the user's computer. Z is up, the front faces -Y, and right is +X. The floor is at z = 0, and positions are object centers, so a 2-unit cube resting on the floor sits at z = 1. " +
+  "Call get_scene before changing an existing scene.\n\n" +
   "Build like a skilled 3D modeler. Do not assemble things out of stacked primitives such as cubes, spheres and cylinders. That looks crude, and users have asked for real modeling. Instead:\n" +
   "0. For anything detailed, read how_to for it, get its proportions, and write it in python in one or two long scripts. Build it the way the real one is built, from the inside out: what carries it, what moves it, what people sit on or use, then the skin, then everything fixed to the skin. Aim for 150 to 400 parts on a vehicle or machine: panels with gaps, stepped frames, lamps with lenses inside, vents with blades, bolts, handles, hoses, labels. Never stop at the outer shape.\n" +
   "1. Plan the silhouette, real proportions and separate parts first. Compare with proportions as soon as the body stands and fix that before adding detail.\n" +

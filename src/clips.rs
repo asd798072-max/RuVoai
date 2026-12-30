@@ -1,4 +1,4 @@
-//! Real recordings: the ones RuForma Studio ships with, and any others found on Wikimedia Commons.
+//! Real recordings: the ones RuVoai ships with, and any others found on Wikimedia Commons.
 use crate::sfx::RATE;
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, io::Read, sync::{Arc, Mutex, OnceLock}, time::Duration};
@@ -138,7 +138,7 @@ fn hits(v: &serde_json::Value) -> Vec<Hit> {
         let free = k.starts_with("cc0") || k.starts_with("public domain") || (k.starts_with("cc by ") && !k.contains("sa") && !k.contains("nc"));
         let seconds = i["duration"].as_f64()? as f32;
         if !free || !(0.15..240.0).contains(&seconds) { return None; }
-        // The MP3 copy is small. Without one, the file itself, if it is in a form RuForma Studio can open.
+        // The MP3 copy is small. Without one, the file itself, if it is in a form RuVoai can open.
         let small = i["derivatives"].as_array().into_iter().flatten().filter_map(|d| d["src"].as_str()).find(|s| s.split('?').next().unwrap_or("").ends_with(".mp3"));
         let own = i["url"].as_str().filter(|_| i["size"].as_u64().unwrap_or(u64::MAX) < 8_000_000 && ["mp3", "ogg", "oga", "wav", "flac"].iter().any(|e| full.to_lowercase().ends_with(e)));
         let file = small.or(own)?.to_string();

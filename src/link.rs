@@ -5,8 +5,8 @@ use tungstenite::{client::IntoClientRequest, http::HeaderValue, Error, Message};
 pub struct Ask { pub id: String, pub tool: String, pub args: serde_json::Value, /// Which AI is asking, as it calls itself.
     pub from: String, pub at: Instant, /// A file that came with it.
     pub blob: Vec<u8> }
-/// Default address for the RuVoai MCP Worker; users can provide their own Worker.
-pub const HOST: &str = "real-mcp.dev";
+/// Where RuVoai connects unless the user runs a Worker of their own.
+pub const HOST: &str = "ruforma-mcp.imo-ruforma.workers.dev";
 /// The everyday name of an AI, from the name its connector gives. It is only a claim, so the private link is what keeps others out.
 pub fn who(s: &str) -> String {
     let l = s.to_lowercase();
@@ -15,11 +15,25 @@ pub fn who(s: &str) -> String {
     if s.trim().is_empty() { "An AI".into() } else { s.trim().into() }
 }
 #[derive(Clone, PartialEq, Debug)]
-pub enum State { Connecting, On, Failed(String) }
+pub enum State { Connecting, On, Slow, Failed(String) }
 pub struct Link { asks: Receiver<Ask>, out: Sender<String>, state: Arc<Mutex<State>> }
 
 /// 160 random bits. Whoever has it can reach the open project.
 pub fn new_key() -> String { let mut b = [0u8; 20]; getrandom::fill(&mut b).expect("system randomness"); b.iter().map(|x| format!("{x:02x}")).collect() }
+
+/// Accept a Worker origin, never an existing private MCP URL or token.
+pub fn worker(input: &str) -> Result<String,String> {
+    let input=input.trim().to_ascii_lowercase();
+    let raw=input.as_str();
+    let host=raw.strip_prefix("https://").unwrap_or(raw).trim_end_matches('/').to_ascii_lowercase();
+    if host.len()>253 || !host.contains('.') || host.split('.').any(|label| {
+        label.is_empty() || label.len()>63 || label.starts_with('-') || label.ends_with('-')
+        || !label.bytes().all(|c| c.is_ascii_alphanumeric() || c==b'-')
+    }) || host.split('.').next_back().is_some_and(|s|s.bytes().all(|c|c.is_ascii_digit())) {
+        return Err("Use the Worker hostname only, without a path, port or private key.".into());
+    }
+    Ok(host)
+}
 
 /// WebSocket address of the Worker. Unencrypted only for testing on this computer.
 pub fn base(host: &str) -> Result<String, String> {
@@ -73,7 +87,7 @@ fn session(host: &str, key: &str, asks: &Sender<Ask>, out: &Receiver<String>, st
     // Another library may have set this already, which is just as good.
     #[allow(deprecated)]
     let _ = rustls::crypto::ring::default_provider().install_default();
-    let (mut ws, _) = tungstenite::client_tls(rq, tcp).map_err(|e| match e { tungstenite::HandshakeError::Failure(Error::Http(r)) if r.status() == 404 => "The Worker didn't accept this key. Is it the RuVoai MCP Worker?".to_string(), tungstenite::HandshakeError::Failure(Error::Http(r)) => format!("The Worker answered with an error ({})", r.status().as_u16()), _ => "Couldn't connect securely to the Worker".into() })?;
+    let (mut ws, _) = tungstenite::client_tls(rq, tcp).map_err(|e| match e { tungstenite::HandshakeError::Failure(Error::Http(r)) if r.status() == 404 => "The Worker didn't accept this key. Is it RuVoai's Worker?".to_string(), tungstenite::HandshakeError::Failure(Error::Http(r)) => format!("The Worker answered with an error ({})", r.status().as_u16()), _ => "Couldn't connect securely to the Worker".into() })?;
     // Set on the very socket that is read: on Windows a clone keeps a time limit of its own, and replies would wait
     // for the next request to come in.
     let sock = match ws.get_ref() { tungstenite::stream::MaybeTlsStream::Plain(s) => s, tungstenite::stream::MaybeTlsStream::Rustls(s) => s.get_ref(), _ => return Err("This connection isn't supported".into()) };
@@ -83,10 +97,23 @@ fn session(host: &str, key: &str, asks: &Sender<Ask>, out: &Receiver<String>, st
     // Files arrive in pieces ahead of the request they belong to.
     let mut parts: (String, Vec<u8>) = Default::default();
     let (mut heard, mut pinged) = (Instant::now(), Instant::now());
+    let mut waiting = false;
+    let mut slow = false;
+    let mut report = |next: bool| {
+        if slow != next {
+            slow = next;
+            *st.lock().unwrap() = if next { State::Slow } else { State::On };
+            ctx.request_repaint();
+        }
+    };
     loop {
         match ws.read() {
             Ok(Message::Text(t)) => {
                 heard = Instant::now();
+                if t.as_str() == "pong" && waiting {
+                    waiting = false;
+                    report(pinged.elapsed() >= Duration::from_millis(1500));
+                }
                 if let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&t) {
                     let s = |k: &str| v[k].as_str().map(String::from);
                     if let (Some(id), Some(p)) = (s("id"), v["part"].as_str()) {
@@ -103,7 +130,13 @@ fn session(host: &str, key: &str, asks: &Sender<Ask>, out: &Receiver<String>, st
             Err(e) => return Err(lost(e)),
         }
         loop { match out.try_recv() { Ok(s) => ws.send(Message::text(s)).map_err(lost)?, Err(TryRecvError::Empty) => break, Err(_) => { let _ = ws.close(None); let _ = ws.flush(); return Ok(()); } } }
-        if pinged.elapsed() > Duration::from_secs(25) { pinged = Instant::now(); ws.send(Message::text("ping")).map_err(lost)?; }
+        // Use the Worker's automatic pong. A slow but live link still accepts builds.
+        if waiting && pinged.elapsed() >= Duration::from_millis(1500) { report(true); }
+        if pinged.elapsed() >= Duration::from_secs(12) {
+            pinged = Instant::now();
+            waiting = true;
+            ws.send(Message::text("ping")).map_err(lost)?;
+        }
         if heard.elapsed() > Duration::from_secs(70) { return Err("The Worker stopped answering. Trying again".into()); }
     }
 }
@@ -112,7 +145,10 @@ mod t {
     #[test]
     fn addresses() {
         use super::base;
-        assert_eq!(base(" https://ruvoai-mcp.me.workers.dev/mcp/x ").unwrap(), "wss://ruvoai-mcp.me.workers.dev");
+        assert_eq!(super::worker("HTTPS://STUDIO.EXAMPLE.COM/").unwrap(),"studio.example.com");
+        assert_eq!(super::worker("https://App.me.workers.dev/").unwrap(),"app.me.workers.dev");
+        for bad in ["https://app.dev/mcp/secret","https://a@b.dev","http://x.dev","", "x..dev","127.0.0.1"] { assert!(super::worker(bad).is_err()); }
+        assert_eq!(base(" https://Real-MCP.me.workers.dev/mcp/x ").unwrap(), "wss://real-mcp.me.workers.dev");
         assert_eq!(base("localhost:8787").unwrap(), "ws://localhost:8787");
         assert_eq!(base("http://evil.example").unwrap(), "wss://evil.example");
         for bad in ["", "workers", "a b.dev", "x@y.dev"] { assert!(base(bad).is_err(), "{bad}"); }

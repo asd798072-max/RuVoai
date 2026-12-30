@@ -8,9 +8,8 @@ use std::{cell::RefCell, ffi::c_void, path::PathBuf, sync::{Arc, Mutex}, time::I
 /// Things only the shell can do, in order.
 static ASKS: Mutex<Vec<String>> = Mutex::new(vec![]);
 pub fn ask(s: String) { ASKS.lock().unwrap().push(s); }
-pub fn next_ask() -> Option<String> { let mut q = ASKS.lock().ok()?; if q.is_empty() { None } else { Some(q.remove(0)) } }
 
-struct Host { ctx: Context, painter: egui_glow::Painter, gl: Arc<glow::Context>, app: App, events: Vec<Event>, finger: Option<u64>, touches: std::collections::BTreeMap<u64, Pos2>, failures: u8, t0: Instant, size: [f32; 2], scale: f32, inset: [f32; 4], shot: bool }
+struct Host { ctx: Context, painter: egui_glow::Painter, gl: Arc<glow::Context>, app: App, events: Vec<Event>, finger: Option<u64>, failures: u8, t0: Instant, size: [f32; 2], scale: f32, inset: [f32; 4], shot: bool }
 thread_local! { static HOST: RefCell<Option<Host>> = const { RefCell::new(None) }; }
 fn with<R: Default>(f: impl FnOnce(&mut Host) -> R) -> R { HOST.with(|h| h.borrow_mut().as_mut().map(f).unwrap_or_default()) }
 
@@ -29,7 +28,7 @@ fn start(load: impl FnMut(&str) -> *const c_void) {
         let old = h.take();
         let (t0, size, scale, inset) = old.as_ref().map_or((Instant::now(), [1.0; 2], 1.0, [0.0; 4]), |o| (o.t0, o.size, o.scale, o.inset));
         let app = match old { Some(o) => o.app.rebind(&ctx), None => App::new(&ctx, vec![], false) };
-        *h = Some(Host { ctx, painter, gl, app, events: vec![], finger: None, touches: Default::default(), failures: 0, t0, size, scale, inset, shot: false });
+        *h = Some(Host { ctx, painter, gl, app, events: vec![], finger: None, failures: 0, t0, size, scale, inset, shot: false });
     });
 }
 /// Pixels, pixels per point, and the edges covered by bars, notches and the keyboard: left, top, right, bottom.
@@ -43,54 +42,33 @@ fn resize(w: f32, h: f32, scale: f32, mut inset: [f32; 4]) {
         if h - inset[1] - inset[3] < h * 0.2 { (inset[1], inset[3]) = (0.0, 0.0); }
         a.size = [w.max(1.0), h.max(1.0)];
         // A phone's screen is small, so fit more on it.
-        a.scale = if phone { scale * 0.68 } else { scale };
+        a.scale = if phone { scale * 0.73 } else { scale };
         a.inset = inset;
     })
 }
 
-/// Phase: 0 down, 1 move, 2 up, 3 cancelled.
-/// Track every active finger, not just the first one. When the primary finger lifts,
-/// promote another active finger without ending the drag; this keeps two-finger camera
-/// gestures alive and prevents a stuck pointer when Android changes pointer ownership.
+/// Phase: 0 down, 1 move, 2 up, 3 cancelled. The first finger also acts as the mouse.
 fn touch(phase: i32, id: u64, x: f32, y: f32) {
     with(|a| {
         if a.failures >= 3 {
-            if phase == 0 { a.failures = 0; a.events.clear(); a.touches.clear(); a.finger = None; }
+            if phase == 0 { a.failures = 0; a.events.clear(); a.finger = None; }
             return;
         }
-        let pos = pos2(x, y) / a.scale;
+        let physical = pos2(x, y) / a.scale;
         let phase = [TouchPhase::Start, TouchPhase::Move, TouchPhase::End, TouchPhase::Cancel][phase.clamp(0, 3) as usize];
-        a.events.push(Event::Touch { device_id: TouchDeviceId(0), id: TouchId(id), phase, pos, force: None });
-        let press = |pos, pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
+        if a.app.stage == crate::Stage::Editor && !a.app.donations.open && a.app.view.pad_event(id, phase, physical) {
+            a.ctx.request_repaint();
+            return;
+        }
+        let pos = physical;
+        a.events.push(Event::Touch { device_id: TouchDeviceId(0), id: TouchId(id), phase, pos: physical, force: None });
+        let press = |pressed| Event::PointerButton { pos, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE };
         match phase {
-            TouchPhase::Start => {
-                a.touches.insert(id, pos);
-                if a.finger.is_none() {
-                    a.finger = Some(id);
-                    a.events.extend([Event::PointerMoved(pos), press(pos, true)]);
-                }
-            }
-            TouchPhase::Move => {
-                a.touches.insert(id, pos);
-                if a.finger == Some(id) { a.events.push(Event::PointerMoved(pos)); }
-            }
-            TouchPhase::End | TouchPhase::Cancel => {
-                a.touches.remove(&id);
-                if a.finger == Some(id) {
-                    if let Some((&next, &next_pos)) = a.touches.iter().next() {
-                        a.finger = Some(next);
-                        a.events.push(Event::PointerMoved(next_pos));
-                    } else {
-                        a.finger = None;
-                        if phase == TouchPhase::End {
-                            a.events.extend([press(pos, false), Event::PointerGone]);
-                        } else {
-                            let gone = pos2(-1e4, -1e4);
-                            a.events.extend([Event::PointerMoved(gone), press(gone, false), Event::PointerGone]);
-                        }
-                    }
-                }
-            }
+            TouchPhase::Start if a.finger.is_none() => { a.finger = Some(id); a.events.extend([Event::PointerMoved(pos), press(true)]); }
+            TouchPhase::Move if a.finger == Some(id) => a.events.push(Event::PointerMoved(pos)),
+            TouchPhase::End if a.finger == Some(id) => { a.finger = None; a.events.extend([press(false), Event::PointerGone]); }
+            TouchPhase::Cancel if a.finger == Some(id) => { a.finger = None; /* Let go somewhere harmless, or the press would last forever. */ a.events.extend([Event::PointerMoved(pos2(-1e4, -1e4)), Event::PointerButton { pos: pos2(-1e4, -1e4), button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }, Event::PointerGone]); }
+            _ => {}
         }
     })
 }
@@ -104,7 +82,7 @@ fn key(k: i32) {
     })
 }
 fn picked(kind: &str, p: PathBuf) { files::chosen(match kind { "open" => Pick::Open, "image" => Pick::Image, "song" => Pick::Song, "reference" => Pick::Reference, _ => Pick::Import }, p); }
-fn pause() { with(|a| { a.app.view.stop_pad(); a.touches.clear(); if let Some(id) = a.finger.take() { let gone = pos2(-1e4, -1e4); a.events.extend([Event::Touch { device_id: TouchDeviceId(0), id: TouchId(id), phase: TouchPhase::Cancel, pos: gone, force: None }, Event::PointerMoved(gone), Event::PointerButton { pos: gone, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }, Event::PointerGone]); } a.app.pause(); }) }
+fn pause() { with(|a| { a.app.view.stop_pad(); if let Some(id) = a.finger.take() { let pos = pos2(-1e4, -1e4); a.events.extend([Event::Touch { device_id: TouchDeviceId(0), id: TouchId(id), phase: TouchPhase::Cancel, pos, force: None }, Event::PointerMoved(pos), Event::PointerButton { pos, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE }, Event::PointerGone]); } a.app.pause(); }) }
 /// Called a few times a second while off the screen. False when the shell may let the app sleep.
 fn work() -> bool {
     // A mistake while building must not take the open project down with it. The hook above has already noted it.
@@ -113,11 +91,42 @@ fn work() -> bool {
 
 /// Draws a frame. Returns milliseconds until the next one is due, plus 1024 while a text field wants the keyboard, plus 2048 while an AI may go on building off the screen.
 fn frame() -> i32 {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+    // An unwind across JNI aborts the process. Keep the editor and reset transient UI state.
+    std::panic::catch_unwind(|| {
         if with(|a| a.failures >= 3) { return 250; }
-        let wait = with(|a| {
+        let wait = draw_frame();
+        with(|a| a.failures = 0);
+        wait
+    }).unwrap_or_else(|_| {
+        std::panic::catch_unwind(|| with(|a| {
+            a.failures += 1;
+            if a.failures >= 3 { ask("renderError".into()); return; }
+            a.finger = None;
+            a.events.clear();
+            a.shot = false;
+            a.app.view.stop_pad();
+            a.app.sheet = None;
+            if a.failures > 1 || a.app.rd.as_ref().is_some_and(|r| r.is_poisoned()) {
+                a.app.rd = None;
+                a.app.step = 1000;
+            }
+            a.ctx = Context::default();
+            a.app.logo = App::look(&a.ctx);
+            a.app.media.forget();
+            a.app.link = None;
+            a.app.shot = None;
+            a.app.ed.toast.push(("Drawing failed. Save your project and copy the problem report.".into(), true, a.t0.elapsed().as_secs_f64()));
+        })).ok();
+        100
+    })
+}
+fn draw_frame() -> i32 {
+    with(|a| {
         let s = a.scale;
-        let rect = Rect::from_min_max(pos2(a.inset[0], a.inset[1]) / s, pos2(a.size[0] - a.inset[2], a.size[1] - a.inset[3]) / s);
+        let rect = if a.app.fullscreen && !a.ctx.wants_keyboard_input() {
+            Rect::from_min_size(Pos2::ZERO,vec2(a.size[0],a.size[1])/s)
+        } else { Rect::from_min_max(pos2(a.inset[0], a.inset[1]) / s, pos2(a.size[0] - a.inset[2], a.size[1] - a.inset[3]) / s) };
+        if !(rect.width() >= 32.0 && rect.height() >= 32.0) { return 100; }
         let mut raw = RawInput { screen_rect: Some(rect), time: Some(a.t0.elapsed().as_secs_f64()), max_texture_side: Some(a.painter.max_texture_side().min(2048)), focused: true, events: std::mem::take(&mut a.events), ..Default::default() };
         let v = raw.viewports.entry(ViewportId::ROOT).or_default();
         v.native_pixels_per_point = Some(s);
@@ -136,44 +145,7 @@ fn frame() -> i32 {
         }
         if std::mem::take(&mut a.shot) { a.events.push(Event::Screenshot { viewport_id: ViewportId::ROOT, user_data: Default::default(), image: Arc::new(a.painter.read_screen_rgba(px)) }); wait = 0; }
         for c in out.platform_output.commands { match c { OutputCommand::CopyText(t) => ask(format!("copy:{t}")), OutputCommand::OpenUrl(u) => ask(format!("url:{}", u.url)), _ => {} } }
-        // Keep the Android presentation queue below 30 FPS on lower-end
-        // GPUs. The previous 16 ms touch cadence could still submit ~60
-        // buffers per second and stall PowerVR's BufferQueue fence at swap.
-        // Desktop retains its native repaint cadence.
-        if cfg!(target_os = "android") {
-            wait = wait.max(33);
-        } else if !a.touches.is_empty() {
-            wait = wait.max(16);
-        }
         wait + if a.ctx.wants_keyboard_input() { 1024 } else { 0 } + if a.app.stays() { 2048 } else { 0 }
-        });
-        with(|a| a.failures = 0);
-        wait
-    })).unwrap_or_else(|p| {
-        let message = p.downcast_ref::<String>().map(String::as_str)
-            .or_else(|| p.downcast_ref::<&str>().copied()).unwrap_or("Unknown rendering error");
-        files::report(&format!("RuVoai recovered from a rendering panic: {message}"));
-        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| with(|a| {
-            a.failures = a.failures.saturating_add(1);
-            a.finger = None;
-            a.touches.clear();
-            a.events.clear();
-            a.shot = false;
-            a.app.view.stop_pad();
-            a.app.sheet = None;
-            if a.failures > 1 || a.app.rd.as_ref().is_some_and(|r| r.is_poisoned()) {
-                a.app.rd = None;
-                a.app.step = 1000;
-            }
-            a.ctx = Context::default();
-            a.app.logo = App::look(&a.ctx);
-            a.app.media.forget();
-            a.app.link = None;
-            a.app.shot = None;
-            a.app.ed.toast.push(("Rendering error recovered. Save your project and check the problem report.".into(), true, a.t0.elapsed().as_secs_f64()));
-            if a.failures >= 3 { ask("renderError".into()); }
-        })));
-        100
     })
 }
 /// Has the phone read a video RuVoai can't, such as one filmed on an iPhone. It leaves numbered pictures and returns the seconds between them.
@@ -185,9 +157,6 @@ pub fn stills(p: &std::path::Path, most: usize, fps: f32, side: u32) -> Option<c
     let _ = std::fs::remove_dir_all(&d);
     (every > 0.0 && !frames.is_empty()).then_some(crate::video::Clip { frames, every })
 }
-#[cfg(target_os = "android")]
-fn os_stills(_: &str, _: &str, _: i32, _: f32, _: i32) -> f32 { 0.0 }
-
 #[cfg(target_os = "ios")]
 fn os_stills(p: &str, d: &str, most: i32, fps: f32, side: i32) -> f32 {
     use std::ffi::{c_char, CString};
@@ -196,91 +165,70 @@ fn os_stills(p: &str, d: &str, most: i32, fps: f32, side: i32) -> f32 {
     unsafe { real_stills(p.as_ptr(), d.as_ptr(), most, fps, side) }
 }
 #[cfg(target_os = "android")]
+fn os_stills(p: &str, d: &str, most: i32, fps: f32, side: i32) -> f32 {
+    use jni::objects::{JClass, JValue};
+    let Some(core) = android::CORE.get() else { return 0.0 };
+    let r = (|| {
+        let vm = unsafe { jni::JavaVM::from_raw(ndk_context::android_context().vm().cast()) }.ok()?;
+        let mut env = vm.attach_current_thread().ok()?;
+        let (p, d) = (env.new_string(p).ok()?, env.new_string(d).ok()?);
+        let c: &JClass = core.as_obj().into();
+        let v = env.call_static_method(c, "stills", "(Ljava/lang/String;Ljava/lang/String;IFI)F", &[(&p).into(), (&d).into(), JValue::Int(most), JValue::Float(fps), JValue::Int(side)]);
+        if env.exception_check().unwrap_or(true) { let _ = env.exception_clear(); return None; }
+        v.ok()?.f().ok()
+    })();
+    r.unwrap_or(0.0)
+}
+fn next_ask() -> Option<String> { let mut l = ASKS.lock().unwrap(); if l.is_empty() { None } else { Some(l.remove(0)) } }
+
+#[cfg(target_os = "android")]
 mod android {
     use super::*;
-    use jni::{objects::{JClass, JObject, JString, JValue}, sys::{jfloat, jint, jstring}, JNIEnv, JavaVM};
+    use jni::{objects::{JClass, JObject, JString}, sys::{jfloat, jint, jstring}, JNIEnv};
     use std::ffi::{c_char, c_int, CString};
     #[link(name = "EGL")] extern "C" { fn eglGetProcAddress(n: *const c_char) -> *const c_void; }
     #[link(name = "log")] extern "C" { fn __android_log_write(p: c_int, tag: *const c_char, s: *const c_char) -> c_int; }
     #[link(name = "GLESv3")] extern "C" {}
     extern "C" { fn dlsym(h: *mut c_void, n: *const c_char) -> *const c_void; }
     fn log(s: &str) { let s = CString::new(s.replace('\0', " ")).unwrap(); unsafe { __android_log_write(6, c"RuVoai".as_ptr(), s.as_ptr()); } }
-    fn panic_message(p: &(dyn std::any::Any + Send)) -> &str {
-        p.downcast_ref::<String>().map(String::as_str)
-            .or_else(|| p.downcast_ref::<&str>().copied())
-            .unwrap_or("Unknown Rust panic in Android native callback")
-    }
-    // Never allow a Rust unwind to cross the JNI ABI: that aborts the Android process.
-    fn guarded<T: Default>(name: &str, f: impl FnOnce() -> T) -> T {
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)) {
-            Ok(value) => value,
-            Err(p) => {
-                let message = panic_message(p.as_ref());
-                log(&format!("{name} recovered from panic: {message}"));
-                files::report(&format!("Android native callback {name} failed: {message}"));
-                T::default()
-            }
-        }
-    }
+    /// Kept because a thread of our own can't look up the app's classes.
     pub static CORE: std::sync::OnceLock<jni::objects::GlobalRef> = std::sync::OnceLock::new();
-    static JVM: std::sync::OnceLock<JavaVM> = std::sync::OnceLock::new();
     fn st(env: &mut JNIEnv, s: &JString) -> String { env.get_string(s).map(|s| s.into()).unwrap_or_default() }
 
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_init(mut env: JNIEnv, me: JClass, ctx: JObject, set: JString, docs: JString, tmp: JString) {
-        guarded("Core.init", || {
-            static ONCE: std::sync::Once = std::sync::Once::new();
-            let d = [&set, &docs, &tmp].map(|s| PathBuf::from(st(&mut env, s)));
-            ONCE.call_once(|| {
-                if let Ok(c) = env.new_global_ref(&me) { let _ = CORE.set(c); }
-                if let Ok(vm) = env.get_java_vm() { let _ = JVM.set(vm); }
-                std::panic::set_hook(Box::new(|i| log(&i.to_string())));
-                files::set_dirs(d);
-                let g = env.new_global_ref(ctx).unwrap();
-                unsafe { ndk_context::initialize_android_context(env.get_java_vm().unwrap().get_java_vm_pointer().cast(), g.as_obj().as_raw().cast()); }
-                std::mem::forget(g);
-            });
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        let d = [&set, &docs, &tmp].map(|s| PathBuf::from(st(&mut env, s)));
+        ONCE.call_once(|| {
+            if let Ok(c) = env.new_global_ref(&me) { let _ = CORE.set(c); }
+            std::panic::set_hook(Box::new(|i| log(&i.to_string())));
+            files::set_dirs(d);
+            // The sound library looks these up. The reference is kept for the life of the process.
+            let g = env.new_global_ref(ctx).unwrap();
+            unsafe { ndk_context::initialize_android_context(env.get_java_vm().unwrap().get_java_vm_pointer().cast(), g.as_obj().as_raw().cast()); }
+            std::mem::forget(g);
         });
+    }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_interpret(mut env:JNIEnv,_:JClass,path:JString)->jni::sys::jboolean {
+        let path=st(&mut env,&path);
+        std::panic::catch_unwind(|| crate::py::worker(path)).unwrap_or(false) as u8
     }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_start(_: JNIEnv, _: JClass) {
-        guarded("Core.start", || {
-            start(|n| {
-                let n = CString::new(n).unwrap();
-                unsafe {
-                    let p = eglGetProcAddress(n.as_ptr());
-                    if p.is_null() { dlsym(std::ptr::null_mut(), n.as_ptr()) } else { p }
-                }
-            });
-        });
+        start(|n| { let n = CString::new(n).unwrap(); unsafe { let p = eglGetProcAddress(n.as_ptr()); if p.is_null() { dlsym(std::ptr::null_mut(), n.as_ptr()) } else { p } } });
     }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_resize(_: JNIEnv, _: JClass, w: jfloat, h: jfloat, s: jfloat, l: jfloat, t: jfloat, r: jfloat, b: jfloat) { guarded("Core.resize", || resize(w, h, s, [l, t, r, b])); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_touch(_: JNIEnv, _: JClass, phase: jint, id: jint, x: jfloat, y: jfloat) { guarded("Core.touch", || touch(phase, id as u64, x, y)); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_text(mut env: JNIEnv, _: JClass, s: JString) { guarded("Core.text", || { let s = st(&mut env, &s); text(s); }); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_key(_: JNIEnv, _: JClass, k: jint) { guarded("Core.key", || key(k)); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_picked(mut env: JNIEnv, _: JClass, kind: JString, p: JString) { guarded("Core.picked", || { let (k, p) = (st(&mut env, &kind), st(&mut env, &p)); picked(&k, p.into()); }); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_pause(_: JNIEnv, _: JClass) { guarded("Core.pause", pause); }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_work(_: JNIEnv, _: JClass) -> jni::sys::jboolean { guarded("Core.work", || work() as u8) }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_frame(_: JNIEnv, _: JClass) -> jint { guarded("Core.frame", frame) }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_ask(env: JNIEnv, _: JClass) -> jstring { guarded("Core.ask", || next_ask().and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())) }
-    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_interpret(mut env: JNIEnv, _: JClass, folder: JString) -> jni::sys::jboolean {
-        let folder = st(&mut env, &folder);
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::py::worker(folder))) {
-            Ok(saved) => saved as u8,
-            Err(p) => { log(&format!("Isolated Python worker recovered from panic: {}", panic_message(p.as_ref()))); 0 }
-        }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_resize(_: JNIEnv, _: JClass, w: jfloat, h: jfloat, s: jfloat, l: jfloat, t: jfloat, r: jfloat, b: jfloat) { resize(w, h, s, [l, t, r, b]); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_touch(_: JNIEnv, _: JClass, phase: jint, id: jint, x: jfloat, y: jfloat) { touch(phase, id as u64, x, y); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_pairCode(mut env: JNIEnv, _: JClass, s: JString) {
+        let code = st(&mut env, &s);
+        with(|a| { a.app.imo.pair(&code); a.ctx.request_repaint(); });
     }
-    pub(super) fn python_job(folder: &std::path::Path) -> bool {
-        let Some(vm) = JVM.get() else { return false };
-        let Ok(mut env) = vm.attach_current_thread() else { return false };
-        let Ok(path) = env.new_string(folder.to_string_lossy().as_ref()) else { return false };
-        let object: JObject = path.into();
-        env.call_static_method("app/real/studio/Core", "pythonJob", "(Ljava/lang/String;)Z", &[JValue::Object(&object)])
-            .and_then(|value| value.z())
-            .unwrap_or(false)
-    }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_text(mut env: JNIEnv, _: JClass, s: JString) { let s = st(&mut env, &s); text(s); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_key(_: JNIEnv, _: JClass, k: jint) { key(k); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_picked(mut env: JNIEnv, _: JClass, kind: JString, p: JString) { let (k, p) = (st(&mut env, &kind), st(&mut env, &p)); picked(&k, p.into()); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_pause(_: JNIEnv, _: JClass) { let _ = std::panic::catch_unwind(pause); }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_work(_: JNIEnv, _: JClass) -> jni::sys::jboolean { work() as u8 }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_frame(_: JNIEnv, _: JClass) -> jint { frame() }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_ask(env: JNIEnv, _: JClass) -> jstring { next_ask().and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw()) }
 }
-
-#[cfg(target_os = "android")]
-pub fn python_job(folder: &std::path::Path) -> bool { android::python_job(folder) }
 
 #[cfg(target_os = "ios")]
 mod ios {
@@ -307,4 +255,18 @@ mod ios {
         *buf.add(n) = 0;
         true
     }
+}
+
+#[cfg(target_os="android")]
+pub fn python_job(dir:&std::path::Path)->bool {
+    (|| {
+        let core=android::CORE.get()?;
+        let vm=unsafe { jni::JavaVM::from_raw(ndk_context::android_context().vm().cast()) }.ok()?;
+        let mut env=vm.attach_current_thread().ok()?;
+        let p=env.new_string(dir.to_str()?).ok()?;
+        let c:&jni::objects::JClass=core.as_obj().into();
+        let v=env.call_static_method(c,"runPython","(Ljava/lang/String;)Z",&[(&p).into()]);
+        if env.exception_check().unwrap_or(true) { let _=env.exception_clear(); return None; }
+        v.ok()?.z().ok()
+    })().unwrap_or(false)
 }

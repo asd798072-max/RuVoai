@@ -1,4 +1,4 @@
-# What RuForma Studio can do beyond Blender. The steps are the same as in the build tool and run after the script.
+# What RuVoai can do beyond Blender. The steps are the same as in the build tool and run after the script.
 import _real, bpy, bmesh, math
 from mathutils import Vector, Matrix
 from mathutils.bvhtree import BVHTree

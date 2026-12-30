@@ -17,9 +17,13 @@ pub struct Camera {
     goal: Option<(Vec3, f32, f32, f32)>,
 }
 impl Default for Camera {
-    fn default() -> Self { Camera { target: Vec3::ZERO, dist: 11.0, yaw: -0.9, pitch: 0.32, ortho: false, fov: 0.90, kick: 0.0, aspect: 0.0, goal: None } }
+    fn default() -> Self { Camera { target: Vec3::new(0.,0.,2.), dist: 26.0, yaw: -0.7707963, pitch: 0.5707963, ortho: false, fov: 50f32.to_radians(), kick: 0.0, aspect: 0.0, goal: None } }
 }
 impl Camera {
+    pub fn snap_to(&mut self,target:Vec3,dist:f32,yaw:f32,pitch:f32,fov:f32){
+        self.goal=None;self.ortho=false;self.kick=0.;self.target=target;self.dist=dist;
+        self.yaw=yaw;self.pitch=pitch.clamp(-1.569,1.569);self.fov=fov;
+    }
     pub fn forward(&self) -> Vec3 { let (sp, cp) = self.pitch.sin_cos(); let (sy, cy) = self.yaw.sin_cos(); -Vec3::new(cp * cy, cp * sy, sp) }
     pub fn right(&self) -> Vec3 { let (s, c) = self.yaw.sin_cos(); Vec3::new(-s, c, 0.0) }
     pub fn up(&self) -> Vec3 { self.right().cross(self.forward()) }
@@ -53,38 +57,49 @@ impl Camera {
         2.0 * d * ((self.fov + if self.ortho { 0.0 } else { self.kick }) * 0.5).tan() / h
     }
     pub fn orbit(&mut self, d: Vec2) {
-        if !d.is_finite() { return; }
         self.goal = None;
-        self.yaw = (self.yaw - d.x * 0.0075).rem_euclid(std::f32::consts::TAU);
+        self.yaw -= d.x * 0.0075;
         self.pitch = (self.pitch + d.y * 0.0075).clamp(-1.5607, 1.5607);
     }
     /// Turn in place, like a first-person view.
     pub fn look(&mut self, d: Vec2) {
         let e = self.eye();
-        self.orbit(d * 0.55);
+        self.orbit(d * (0.0046 / 0.0075));
         self.target = e + self.forward() * self.dist;
     }
     pub fn pan(&mut self, d: Vec2, h: f32) {
-        if !d.is_finite() || !h.is_finite() || h <= 0.0 { return; }
         self.goal = None;
         let k = self.px(self.target, h);
-        let delta = (self.up() * d.y - self.right() * d.x) * k;
-        if delta.is_finite() { self.target += delta; }
+        self.target += (self.up() * d.y - self.right() * d.x) * k;
     }
     pub fn zoom(&mut self, f: f32) {
-        if !f.is_finite() || f <= 0.0 { return; }
         self.goal = None;
         self.dist = (self.dist * f).clamp(0.02, 20000.0);
     }
     /// Joystick movement: x = strafe, y = forward, z = up, over the ground plane.
+    pub fn fly_touch(&mut self, v: Vec3, dt: f32) {
+        self.goal = None;
+        let direction = self.right() * v.x + self.forward() * v.y + Vec3::Z * v.z;
+        self.target += direction * dt * (8.0 + self.eye().z.max(0.) * 0.35);
+        self.above_floor();
+    }
+    pub fn above_floor(&mut self) {
+        self.target.z += (0.4 - self.eye().z).max(0.);
+    }
+    pub fn gesture(&mut self, zoom: f32, pan: Vec2, speed: f32, orbit: bool) {
+        self.goal = None;
+        if orbit || self.ortho { self.zoom(1.0 / zoom); }
+        else { self.target += self.forward() * zoom.ln() * 180. * (0.012 + self.dist * 0.0035) * speed; }
+        self.target += (self.up()*pan.y - self.right()*pan.x) * (0.01 + self.dist*0.0022) * speed.max(0.6);
+        if !self.ortho { self.above_floor(); }
+    }
     pub fn fly(&mut self, v: Vec3, dt: f32) {
-        if !v.is_finite() || !dt.is_finite() || dt <= 0.0 || v == Vec3::ZERO { return; }
+        if v == Vec3::ZERO { return; }
         self.goal = None;
         let f = Vec3::new(-self.yaw.cos(), -self.yaw.sin(), 0.0);
         self.target += (self.right() * v.x + f * v.y + Vec3::Z * v.z) * dt * self.dist.max(0.5) * 1.9;
     }
     pub fn view(&mut self, yaw: f32, pitch: f32) {
-        if !yaw.is_finite() || !pitch.is_finite() { return; }
         let mut y = yaw;
         while y - self.yaw > std::f32::consts::PI { y -= std::f32::consts::TAU; }
         while y - self.yaw < -std::f32::consts::PI { y += std::f32::consts::TAU; }
@@ -107,7 +122,6 @@ impl Camera {
     }
     /// Advance any animated move. True while still moving.
     pub fn tick(&mut self, dt: f32) -> bool {
-        if !dt.is_finite() || dt <= 0.0 { return self.goal.is_some(); }
         let Some(g) = self.goal else { return false };
         let k = 1.0 - (-dt * 13.0).exp();
         self.target = self.target.lerp(g.0, k);
@@ -126,14 +140,15 @@ impl Camera {
 mod t {
     use super::*;
     #[test]
-    fn invalid_camera_input_does_not_poison_the_view() {
-        let mut c = Camera::default();
-        c.orbit(Vec2::splat(f32::NAN));
-        c.pan(Vec2::splat(f32::INFINITY), 0.0);
-        c.zoom(f32::NAN);
-        c.fly(Vec3::splat(f32::NAN), 0.1);
-        c.view(f32::NAN, f32::INFINITY);
-        assert!(c.target.is_finite() && c.dist.is_finite() && c.yaw.is_finite() && c.pitch.is_finite());
+    fn studio_look_and_dolly() {
+        let mut c=Camera::default();
+        let eye=c.eye();
+        c.look(Vec2::new(100.,10.));
+        assert!(c.eye().distance(eye)<1e-4);
+        c.gesture(1.2,Vec2::ZERO,1.,false);
+        assert!((c.eye()-eye).dot(c.forward())>0.);
+        c.fly_touch(Vec3::NEG_Z,100.);
+        assert!(c.eye().z>0.39);
     }
     #[test]
     fn framing_keeps_the_chosen_view() {

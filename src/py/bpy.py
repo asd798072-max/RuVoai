@@ -5,7 +5,7 @@ from math import pi, sin, cos, tan, sqrt, degrees, radians, acos, atan2, floor
 _notes = {}
 def _note(s): _notes[s] = _notes.get(s, 0) + 1
 class _Loose:
-    # Settings that mean nothing in RuForma Studio: anything can be read, set and called.
+    # Settings that mean nothing in RuVoai: anything can be read, set and called.
     def __init__(self, **k): self.__dict__.update(k)
     def __getattr__(self, n):
         if n.startswith('__'): raise AttributeError(n)
@@ -245,7 +245,7 @@ class Mesh(_ID):
         return self._bm
     def _keep(self, s): self._src = s; self._bm = bmesh.BMesh(); self._touched = True
     def _raw(self):
-        # The mesh to hand to RuForma Studio. Cuts wait until something needs the shape, since many at once take no longer than one.
+        # The mesh to hand to RuVoai. Cuts wait until something needs the shape, since many at once take no longer than one.
         l = self._cuts; self._cuts = []
         if l: self._keep(_real.call('carve', {'mesh': self._raw(), 'cuts': l}))
         return self._src if isinstance(self._src, dict) else self._b()._flat()
@@ -518,7 +518,7 @@ _MODS = {
 _MODNAMES = {'SUBSURF': 'Subdivision', 'SIMPLE_DEFORM': 'SimpleDeform', 'EDGE_SPLIT': 'EdgeSplit', 'WEIGHTED_NORMAL': 'WeightedNormal', 'LAPLACIANSMOOTH': 'Laplacian Smooth', 'CORRECTIVE_SMOOTH': 'CorrectiveSmooth'}
 class Modifier:
     def __init__(self, name, type):
-        if type not in _MODS and type not in ('ARMATURE', 'PARTICLE_SYSTEM', 'CLOTH', 'COLLISION', 'SOFT_BODY', 'FLUID', 'OCEAN', 'BUILD', 'HOOK', 'UV_PROJECT', 'DATA_TRANSFER', 'NORMAL_EDIT', 'MASK', 'SMOKE', 'EXPLODE'): raise TypeError("RuForma Studio has no %s modifier. It has: %s" % (type, ', '.join(sorted(_MODS))))
+        if type not in _MODS and type not in ('ARMATURE', 'PARTICLE_SYSTEM', 'CLOTH', 'COLLISION', 'SOFT_BODY', 'FLUID', 'OCEAN', 'BUILD', 'HOOK', 'UV_PROJECT', 'DATA_TRANSFER', 'NORMAL_EDIT', 'MASK', 'SMOKE', 'EXPLODE'): raise TypeError("RuVoai has no %s modifier. It has: %s" % (type, ', '.join(sorted(_MODS))))
         self.__dict__['_ok'] = False; self.name, self.type, self.show_viewport, self.show_render, self.show_expanded, self.show_in_editmode, self.show_on_cage = name, type, True, True, True, True, False
         for k, v in _MODS.get(type, {}).items(): self.__dict__[k] = v.copy() if hasattr(v, 'copy') else v
         self._native = self._made = None; self._ok = type in _MODS
@@ -536,7 +536,7 @@ class _Mods(_Named):
 
 def _bounds(l): return ([min(v._co._d[i] for v in l) for i in range(3)], [max(v._co._d[i] for v in l) for i in range(3)])
 def _native(o, m):
-    # What RuForma Studio's own modifier would be, or None when the script has to work it out itself.
+    # What RuVoai's own modifier would be, or None when the script has to work it out itself.
     t, V = m.type, lambda n, **k: {'mod': {n: k}}
     if t == 'SUBSURF' and m.subdivision_type != 'SIMPLE': return V('Subsurf', levels=max(0, min(5, max(m.levels, min(m.render_levels, 2)))))
     if t == 'MIRROR' and not m.mirror_object and not any(m.use_bisect_axis): return V('Mirror', axis=[bool(x) for x in m.use_axis], merge=m.merge_threshold if m.use_mirror_merge else 0.0, clip=bool(m.use_clip))
@@ -830,7 +830,7 @@ class Object(_ID):
     def closest_point_on_mesh(self, origin, distance=1e9, depsgraph=None):
         from mathutils.bvhtree import BVHTree
         p, n, i, d = BVHTree.FromBMesh(self._evaluated_bm()).find_nearest(origin, distance); return (p is not None, p or Vector(), n or Vector(), -1 if i is None else i)
-    def shape_key_add(self, name='', from_mix=False): raise RuntimeError("RuForma Studio has no shape keys. Animate the object or give it bones with real.rig")
+    def shape_key_add(self, name='', from_mix=False): raise RuntimeError("RuVoai has no shape keys. Animate the object or give it bones with real.rig")
     def convert_space(self, pose_bone=None, matrix=None, from_space='WORLD', to_space='WORLD'): return matrix
     def update_from_editmode(self): return True
     def shade_smooth(self): self.data.shade_smooth()
@@ -838,7 +838,7 @@ class Object(_ID):
     def _val(self, p): return {'location': self._loc, 'scale': self._sc, 'rotation_euler': self._eul, 'rotation_quaternion': self._quat, 'rotation_axis_angle': self._aa}.get(p)
     def keyframe_insert(self, data_path, index=-1, frame=None, group='', options=None, **k):
         v = self._val(data_path); frame = context.scene.frame_current if frame is None else frame
-        if v is None: _note('RuForma Studio can only animate location, rotation and scale, not %s' % data_path); return True
+        if v is None: _note('RuVoai can only animate location, rotation and scale, not %s' % data_path); return True
         a = self.animation_data_create(); a.action = a.action or data.actions.new(self.name + 'Action')
         for i in range(len(v)) if index < 0 else (index,): c = a.action.fcurves.find(data_path, index=i) or a.action.fcurves.new(data_path, index=i); c.keyframe_points.insert(frame, v[i])
         return True
@@ -1000,7 +1000,7 @@ class _Data:
     def orphans_purge(self, **k): pass
     def batch_remove(self, l): [x._home.remove(x) for x in l]
 def _noimage(*a, **k): raise RuntimeError("Pictures can't be made in a script. Color the parts with materials, or use the texture settings of the build tool")
-def _nogroup(*a, **k): raise RuntimeError("RuForma Studio has no node groups or geometry nodes. Do the same with bmesh or modifiers")
+def _nogroup(*a, **k): raise RuntimeError("RuVoai has no node groups or geometry nodes. Do the same with bmesh or modifiers")
 def _noarm(*a, **k): raise RuntimeError("For bones, use real.rig(object, bones=[{'name': 'Thigh', 'from': [x, y, z], 'to': [x, y, z], 'parent': 'Hip'}]) and real.act for walking")
 context = _Context(); data = _Data()
 _scene = data.scenes.new('Scene'); _scene.collection._start(None, 'Scene Collection'); context.scene = _scene; context.view_layer = _Layer(); _scene.view_layers = _Named([context.view_layer]); _scene.world = data.worlds.new('World')

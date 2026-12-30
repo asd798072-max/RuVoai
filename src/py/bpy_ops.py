@@ -10,7 +10,7 @@ class _Group:
     def __getattr__(self, n):
         if n.startswith('__'): raise AttributeError(n)
         near = [k for k in self.__dict__ if any(p in k for p in n.split('_') if len(p) > 3)][:6]
-        raise AttributeError("RuForma Studio has no bpy.ops.%s.%s.%s" % (self._name, n, ' Similar: ' + ', '.join(near) if near else ' Use bmesh or bpy.data instead'))
+        raise AttributeError("RuVoai has no bpy.ops.%s.%s.%s" % (self._name, n, ' Similar: ' + ', '.join(near) if near else ' Use bmesh or bpy.data instead'))
 class _Op:
     def __init__(self, f): self.f = f; self.__doc__ = f.__doc__
     def __call__(self, *a, **k): r = self.f(**k); return r if isinstance(r, set) else _F

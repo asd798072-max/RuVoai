@@ -347,7 +347,7 @@ mod t {
                 assert!(m.volume() > 0.1, "{p:?} inside out: {}", m.volume());
             }
         }
-        let t = text("RuForma Studio 8", 1.0, 0.2);
+        let t = text("RuVoai 8", 1.0, 0.2);
         t.check();
         assert!(t.is_closed() && t.volume() > 0.0);
     }

@@ -7,12 +7,6 @@ use std::sync::{atomic::{AtomicU64, Ordering}, Arc};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 pub fn new_id() -> u64 { NEXT.fetch_add(1, Ordering::Relaxed) }
-/// Keeps IDs created in an isolated worker above every ID already present in its scene.
-pub fn reserve_ids_after(objects: &[Object]) {
-    if let Some(max) = objects.iter().map(|o| o.id).max() {
-        NEXT.fetch_max(max.saturating_add(1), Ordering::Relaxed);
-    }
-}
 
 /// Encoded image (PNG/JPEG/...), stored in the project as base64.
 #[derive(Serialize, Deserialize, Debug)]
@@ -92,11 +86,22 @@ impl Object {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Debug, Serialize, Deserialize)]
+pub enum Language { #[default] Auto, Python, Rhai }
+impl Language {
+    pub fn title(self)->&'static str {match self { Self::Auto=>"Auto",Self::Python=>"Python",Self::Rhai=>"Rhai" }}
+    pub fn permits(self,tool:&str)->bool {
+        !matches!((self,tool),(Self::Rhai,"python")|(Self::Python,"script"))
+    }
+}
+
 #[derive(Clone, Default, Serialize, Deserialize, Debug)]
 pub struct Scene {
+    #[serde(default)] pub language:Language,
+    #[serde(default,skip_serializing_if="Vec::is_empty")] pub shots:Vec<crate::scenes::Shot>,
     pub objects: Vec<Object>, #[serde(default)] pub sky: crate::light::Sky, #[serde(default)] pub clip: crate::anim::Clip,
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub sounds: Vec<Arc<crate::sfx::Sound>>,
-    /// Recordings the sounds use that RuForma Studio doesn't come with.
+    /// Recordings the sounds use that RuVoai doesn't come with.
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub clips: Vec<Arc<crate::clips::Clip>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub refs: Vec<Arc<Ref>>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub car: Option<Arc<crate::drive::Car>>,
@@ -144,7 +149,7 @@ impl Scene {
     }
     pub fn load(path: &std::path::Path) -> Result<Scene, String> {
         let f = std::fs::File::open(path).map_err(|e| e.to_string())?;
-        let mut s: Scene = serde_json::from_reader(std::io::BufReader::new(flate2::read::GzDecoder::new(f))).map_err(|e| format!("Not a RuForma Studio project: {e}"))?;
+        let mut s: Scene = serde_json::from_reader(std::io::BufReader::new(flate2::read::GzDecoder::new(f))).map_err(|e| format!("Not a RuVoai project: {e}"))?;
         s.sky.limit();
         s.clip.length = s.clip.length.clamp(1, crate::anim::MAX);
         for x in &mut s.sounds { Arc::make_mut(x).limit(); }

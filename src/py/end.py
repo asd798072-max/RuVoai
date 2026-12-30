@@ -1,4 +1,4 @@
-# Runs after the script: turns Blender's scene into RuForma Studio's.
+# Runs after the script: turns Blender's scene into RuVoai's.
 def END():
     import bmesh, real
     from bpy import _note, _notes, data, context
@@ -23,9 +23,9 @@ def END():
     for o in live:
         t = o.type; new = o._id is None; e = {'id': o._id, 'key': key[id(o)], 'name': o.name, 'visible': not (o.hide_viewport or o.hide_render or o._hid or id(o) in cut and o.display_type in ('WIRE', 'BOUNDS')) and bool(o._colls)}
         if t == 'CAMERA':
-            _note('Cameras are left out. RuForma Studio shows the scene from your own view'); continue
+            _note('Cameras are left out. RuVoai shows the scene from your own view'); continue
         if t == 'LATTICE': continue
-        if t == 'LIGHT' and o.data.type == 'SUN': _note("Sun lights are left out. RuForma Studio has its own sun: use real.lighting(time=17.5)"); continue
+        if t == 'LIGHT' and o.data.type == 'SUN': _note("Sun lights are left out. RuVoai has its own sun: use real.lighting(time=17.5)"); continue
         if t == 'EMPTY' and new and id(o) not in parents: continue
         w = o.matrix_world; e['attach'] = key[id(o._par)] if o._par and not (o._par.type in ('CAMERA', 'LATTICE') or o._par.type == 'LIGHT' and o._par.data.type == 'SUN') else None
         B = None; r = getattr(o, '_raw', None); same = r and o._m0 == w
@@ -35,7 +35,7 @@ def END():
         shape = t in ('MESH', 'CURVE', 'FONT', 'META')
         if shape:
             me = o.data; mesh = t == 'MESH'; mods = [m for m in o.modifiers if m.show_viewport or m.show_render]; keep = []
-            # Everything up to the last modifier that RuForma Studio doesn't have is worked out here.
+            # Everything up to the last modifier that RuVoai doesn't have is worked out here.
             nat = []
             for m in mods: nat.append(m._native if m._native is not None and m._made == __import__('bpy')._state(m) and (m.type != 'BOOLEAN' or m.object) else (lambda n: n if n is None or m.type != 'REMESH' else None)(__import__('bpy')._native(o, m)))
             at = max([i + 1 for i, n in enumerate(nat) if n is None], default=0)

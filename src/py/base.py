@@ -348,6 +348,6 @@ _module('bpy.ops', SRC_bpy_ops)
 _module('real', SRC_real)
 _module('bpy_extras')
 _module('bpy_extras.object_utils', 'import bpy\ndef object_data_add(context, data, operator=None, name=None):\n    o = bpy.data.objects.new(name or data.name, data); bpy.context.collection.objects.link(o); return o')
-_module('numpy', 'raise ImportError("numpy isn\'t in RuForma Studio. Use math, mathutils and lists")') if False else None
+_module('numpy', 'raise ImportError("numpy isn\'t in RuVoai. Use math, mathutils and lists")') if False else None
 sys.path = []
 exec(compile(SRC_end, '<real end>', 'exec'), globals())

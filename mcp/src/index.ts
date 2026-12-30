@@ -1,20 +1,20 @@
-// MCP server for RuVoai. ChatGPT, Claude, Gemini or any other MCP client calls /mcp/<key>; the app holds a WebSocket open on /app with the same key.
+// MCP server for RuForma Studio. ChatGPT, Claude, Gemini or any other MCP client calls /mcp/<key>; the app holds a WebSocket open on /app with the same key.
 // The key is made by the app, 160 random bits, and picks the room the two meet in.
 import { GUIDES } from "./guides";
 import { DurableObject } from "cloudflare:workers";
 import { INSTRUCTIONS, TOOLS } from "./tools";
 
-interface Env { ROOMS: DurableObjectNamespace<Room> }
+interface Env { PRESENCE: DurableObjectNamespace<Presence>; CONFIG_KEY:string; ROOMS: DurableObjectNamespace<Room> }
 type Reply = { ok: boolean; text: string; image?: string };
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };
 
 const KEY = /^[0-9a-f]{40}$/;
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const MAX_BODY = 8_000_000;
-// RuVoai answers within 40 seconds, even if only to say it is still busy. Many AIs give up at 60.
+// RuForma Studio answers within 40 seconds, even if only to say it is still busy. Many AIs give up at 60.
 const WAIT = 50_000;
 const MAX_FILE = 25_000_000;
-// A phone may freeze RuVoai while another app is in front, if building in the background is off. Give people time to switch back.
+// A phone may freeze RuForma Studio while another app is in front, if building in the background is off. Give people time to switch back.
 const BACK = 25_000;
 const RECENT = 60 * 60_000;
 
@@ -23,6 +23,11 @@ export default {
     const path = new URL(req.url).pathname;
     // Pasting this code into the dashboard leaves out its storage, and nothing works without it.
     if (!env.ROOMS) return new Response("This Worker is missing its ROOMS binding. Deploy it from the GitHub repository, which adds it for you. The steps are in mcp/README.md.\n", { status: 500 });
+    if (path === "/health") return Response.json({service:"RuForma MCP",version:1});
+    if (path === "/presence" && req.method === "POST") {
+      if (!/^[a-f0-9]{32}$/.test(req.headers.get("X-Session") || "")) return new Response(null,{status:400});
+      return env.PRESENCE.get(env.PRESENCE.idFromName("active")).fetch(req);
+    }
     const viaLink = path.match(/^\/mcp\/([^/]+)\/?$/);
     const key = viaLink ? viaLink[1] : path === "/app" ? (req.headers.get("Authorization") ?? "").replace(/^Bearer /, "") : "";
     if (!KEY.test(key)) return new Response("Not found\n", { status: 404 });
@@ -31,7 +36,7 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 export class Room extends DurableObject<Env> {
-  private waiting = new Map<string, { ws: WebSocket; end: (r: Reply) => void }>();
+  private waiting = new Map<string, (r: Reply) => void>();
   private arrivals = new Set<() => void>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -44,29 +49,19 @@ export class Room extends DurableObject<Env> {
     if (new URL(req.url).pathname === "/app") {
       if (req.headers.get("Upgrade") !== "websocket") return new Response("Expected a WebSocket\n", { status: 426 });
       // One app per key: the newest wins.
-      for (const old of this.ctx.getWebSockets()) old.close(4000, "RuVoai connected from another window");
+      for (const old of this.ctx.getWebSockets()) old.close(4000, "RuForma Studio connected from another window");
       const { 0: client, 1: server } = new WebSocketPair();
       this.ctx.acceptWebSocket(server);
       for (const go of [...this.arrivals]) go();
       return new Response(null, { status: 101, webSocket: client });
     }
     if (req.method !== "POST") return new Response(null, { status: 405, headers: { Allow: "POST" } });
-    // Reject oversized requests before buffering their body, then enforce the limit
-    // again after reading in case the sender omitted or misstated Content-Length.
-    const declared = Number(req.headers.get("Content-Length") ?? 0);
-    if (Number.isFinite(declared) && declared > MAX_BODY) return new Response("Too large\n", { status: 413 });
     const body = await req.text();
-    if (new TextEncoder().encode(body).byteLength > MAX_BODY) return new Response("Too large\n", { status: 413 });
+    if (body.length > MAX_BODY) return new Response("Too large\n", { status: 413 });
     const from = caller(req);
     let msg: Rpc | Rpc[];
     try { msg = JSON.parse(body); } catch { return Response.json(fail(null, -32700, "Invalid JSON"), { status: 400 }); }
-    const requests = Array.isArray(msg) ? msg : [msg];
-    if (requests.length > 64) return new Response("Batch too large\n", { status: 413 });
-    // A single malformed/failed request must not discard successful replies in a batch.
-    const out = (await Promise.all(requests.map(async (m) => {
-      try { return await this.rpc(m, from); }
-      catch { return fail(m?.id ?? null, -32603, "Internal server error"); }
-    }))).filter((r) => r !== null);
+    const out = (await Promise.all((Array.isArray(msg) ? msg : [msg]).map((m) => this.rpc(m, from)))).filter((r) => r !== null);
     // Notifications and responses get no body.
     if (!out.length) return new Response(null, { status: 202 });
     // The session id carries the AI's name, so later calls say who they are from and nothing needs storing.
@@ -81,9 +76,9 @@ export class Room extends DurableObject<Env> {
     switch (m.method) {
       case "initialize": {
         const v = m.params?.protocolVersion;
-        // RuVoai shows its Approve notification now, but the answer can take a while, so the AI isn't kept waiting for it here.
+        // RuForma Studio shows its Approve notification now, but the answer can take a while, so the AI isn't kept waiting for it here.
         this.tell({ id: crypto.randomUUID(), tool: "connect", args: {}, from: named(m) });
-        return ok({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "ruvoai", title: "RuVoai", version: "0.3.0" }, instructions: INSTRUCTIONS });
+        return ok({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "real", title: "RuForma Studio", version: "1.0.8" }, instructions: INSTRUCTIONS });
       }
       case "ping": return ok({});
       case "tools/list": return ok({ tools: TOOLS });
@@ -115,7 +110,7 @@ export class Room extends DurableObject<Env> {
       try { u = new URL(String(a?.url ?? "")); } catch { return no("Give the https address of a picture or video, or the picture itself as data."); }
       if (u.protocol !== "https:" || u.port || u.username || !/\.[a-z][a-z0-9-]*$/i.test(u.hostname)) return no("url must be a public https address.");
       let r: Response;
-      try { r = await fetch(u, { headers: { Accept: "image/*,video/*", "User-Agent": "RuVoai/1.0" }, signal: AbortSignal.timeout(20_000) }); } catch { return no("That address didn't answer."); }
+      try { r = await fetch(u, { headers: { Accept: "image/*,video/*", "User-Agent": "RuFormaStudio/1.0" }, signal: AbortSignal.timeout(20_000) }); } catch { return no("That address didn't answer."); }
       if (!r.ok || !r.body) return no(`That address answered with error ${r.status}. Try another copy of the file.`);
       if (/html|json|xml|text/.test(r.headers.get("Content-Type") ?? "")) return no("That address leads to a page, not to a file. Use the address of the picture or video itself.");
       const parts: Uint8Array[] = [];
@@ -137,38 +132,29 @@ export class Room extends DurableObject<Env> {
       if (this.app()) end();
     });
     const ws = this.app();
-    if (!ws) return { ok: false, text: "RuVoai isn't connected. Ask the user to open RuVoai, tap Connect AI and turn it on. On a phone it goes on working in the background if Build in the background is on there, for up to an hour between requests." };
+    if (!ws) return { ok: false, text: "RuForma Studio isn't connected. Ask the user to open RuForma Studio, tap Connect AI and turn it on. On a phone it goes on working in the background if Build in the background is on there, for up to an hour between requests." };
     const id = crypto.randomUUID();
     return new Promise((done) => {
       const end = (r: Reply) => { clearTimeout(t); this.waiting.delete(id); done(r); };
-      const t = setTimeout(() => end({ ok: false, text: "RuVoai didn't answer in time. Its window may be minimized or busy. The change may still go through, so check the scene before trying again." }), WAIT);
-      this.waiting.set(id, { ws, end });
+      const t = setTimeout(() => end({ ok: false, text: "RuForma Studio didn't answer in time. Its window may be minimized or busy. The change may still go through, so check the scene before trying again." }), WAIT);
+      this.waiting.set(id, end);
       try {
         // A file goes first, in pieces that each make sense as base64.
         if (typeof file === "string") for (let i = 0; i < file.length; i += 600_000) ws.send(JSON.stringify({ id, part: file.slice(i, i + 600_000) }));
         else if (file) for (let i = 0; i < file.length; i += 450_000) ws.send(JSON.stringify({ id, part: base64(file.subarray(i, i + 450_000)) }));
         ws.send(JSON.stringify({ id, tool, args, from }));
-      } catch { end({ ok: false, text: "RuVoai just disconnected. Try again in a moment." }); }
+      } catch { end({ ok: false, text: "RuForma Studio just disconnected. Try again in a moment." }); }
     });
   }
 
-  webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
+  webSocketMessage(_ws: WebSocket, data: string | ArrayBuffer) {
     if (typeof data !== "string") return;
-    try {
-      const r = JSON.parse(data);
-      const pending = this.waiting.get(r.id);
-      if (pending?.ws === ws) pending.end({ ok: r.ok === true, text: String(r.text ?? ""), image: typeof r.image === "string" ? r.image : undefined });
-    } catch { /* not ours */ }
+    try { const r = JSON.parse(data); this.waiting.get(r.id)?.({ ok: r.ok === true, text: String(r.text ?? ""), image: typeof r.image === "string" ? r.image : undefined }); } catch { /* not ours */ }
   }
   webSocketClose(ws: WebSocket) {
-    // Resolve only requests sent through this socket. A replacement app may
-    // already be connected and handling its own requests.
-    for (const pending of [...this.waiting.values()]) {
-      if (pending.ws === ws) pending.end({ ok: false, text: "RuVoai was closed or lost its connection." });
-    }
-    if (!this.ctx.getWebSockets().some((w) => w !== ws && w.readyState === WebSocket.OPEN)) {
-      void this.ctx.storage.put("left", Date.now());
-    }
+    if (this.ctx.getWebSockets().some((w) => w !== ws && w.readyState === WebSocket.OPEN)) return;
+    void this.ctx.storage.put("left", Date.now());
+    for (const end of [...this.waiting.values()]) end({ ok: false, text: "RuForma Studio was closed or lost its connection." });
   }
   webSocketError(ws: WebSocket) { this.webSocketClose(ws); }
 }
@@ -182,3 +168,30 @@ function caller(req: Request): string {
   return hex ? new TextDecoder().decode(new Uint8Array(hex.match(/../g)!.map((h) => parseInt(h, 16)))) : (req.headers.get("User-Agent") ?? "").slice(0, 60);
 }
 const fail = (id: Rpc["id"], code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+
+export class Presence extends DurableObject<Env> {
+  sessions = new Map<string, number>();
+  refresh = 0;
+  limit = 100;
+  notice = "";
+  async fetch(req:Request) {
+    const now = Date.now();
+    if (now >= this.refresh) {
+      this.refresh=now+120000;
+      this.ctx.waitUntil(this.config());
+    }
+    for (const [id,until] of this.sessions) if (until<=now) this.sessions.delete(id);
+    const id=req.headers.get("X-Session")!;
+    if (!this.sessions.has(id) && this.sessions.size>=10000) return new Response(null,{status:429});
+    this.sessions.set(id,now+155000);
+    return Response.json({active:this.sessions.size,busy:this.sessions.size>=this.limit,notice:this.notice},{headers:{"Cache-Control":"no-store"}});
+  }
+  async config(){
+    try{
+      const r=await fetch("https://tfcpojtkixuycgkxoxhr.supabase.co/rest/v1/ruforma_status?select=busy_at,notice&id=eq.1",{headers:{apikey:this.env.CONFIG_KEY},signal:AbortSignal.timeout(5000)});
+      if(!r.ok)return;
+      const rows=await r.json() as {busy_at:number;notice:string}[];
+      if(rows[0]){this.limit=rows[0].busy_at;this.notice=rows[0].notice;}
+    }catch{}
+  }
+}

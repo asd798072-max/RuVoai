@@ -1,20 +1,20 @@
 //! Look and feel: black surfaces, thin lines, plain white icons. Colour is kept for the model.
 use egui::*;
-pub const BG: Color32 = Color32::from_rgb(0, 0, 0);
-pub const PANEL: Color32 = Color32::from_rgb(0, 0, 0);
-pub const RAISED: Color32 = Color32::from_rgb(13, 13, 15);
-pub const HOVER: Color32 = Color32::from_rgb(20, 20, 23);
-pub const LINE: Color32 = Color32::from_rgb(34, 34, 38);
+pub const BG: Color32 = Color32::from_rgb(3, 6, 10);
+pub const PANEL: Color32 = Color32::from_rgb(7, 12, 19);
+pub const RAISED: Color32 = Color32::from_rgb(12, 21, 32);
+pub const HOVER: Color32 = Color32::from_rgb(12, 52, 83);
+pub const LINE: Color32 = Color32::from_rgb(53, 57, 68);
 pub const TEXT: Color32 = Color32::from_rgb(236, 236, 238);
-pub const DIM: Color32 = Color32::from_rgb(146, 146, 152);
-pub const HOT: Color32 = Color32::from_rgb(255, 132, 48);
+pub const DIM: Color32 = Color32::from_rgb(180, 175, 178);
+pub const HOT: Color32 = Color32::from_rgb(52, 209, 255);
 pub const AXIS: [Color32; 3] = [Color32::from_rgb(238, 72, 84), Color32::from_rgb(118, 200, 66), Color32::from_rgb(64, 138, 255)];
 
 pub const GREEN: Color32 = Color32::from_rgb(92, 220, 122);
 pub const YELLOW: Color32 = Color32::from_rgb(255, 200, 61);
-pub const RED: Color32 = Color32::from_rgb(255, 84, 94);
+pub const RED: Color32 = Color32::from_rgb(34, 184, 255);
 /// Behind whatever is picked.
-pub const PICK: Color32 = Color32::from_rgb(34, 34, 38);
+pub const PICK: Color32 = Color32::from_rgb(5, 92, 163);
 
 pub fn glyph(p: &Painter, c: Pos2, g: &str, size: f32, col: Color32) { p.text(c, Align2::CENTER_CENTER, g, font(size), col); }
 
@@ -71,20 +71,20 @@ pub fn install(ctx: &Context) {
     v.extreme_bg_color = BG;
     v.faint_bg_color = Color32::from_rgb(8, 8, 9);
     v.override_text_color = None;
-    v.selection.bg_fill = Color32::from_rgb(70, 70, 76);
-    v.selection.stroke = Stroke::new(1.0, Color32::WHITE);
+    v.selection.bg_fill = PICK;
+    v.selection.stroke = Stroke::new(1.5, HOT);
     v.slider_trailing_fill = true;
     v.striped = false;
     v.handle_shape = style::HandleShape::Circle;
     v.window_highlight_topmost = false;
     let r = CornerRadius::same(5);
-    for (w, bg, fg) in [(&mut v.widgets.inactive, RAISED, TEXT), (&mut v.widgets.hovered, HOVER, Color32::WHITE), (&mut v.widgets.active, BG, Color32::WHITE), (&mut v.widgets.open, HOVER, Color32::WHITE), (&mut v.widgets.noninteractive, PANEL, TEXT)] {
+    for (w, bg, fg) in [(&mut v.widgets.inactive, RAISED, TEXT), (&mut v.widgets.hovered, HOVER, Color32::WHITE), (&mut v.widgets.active, PICK, Color32::WHITE), (&mut v.widgets.open, HOVER, Color32::WHITE), (&mut v.widgets.noninteractive, PANEL, TEXT)] {
         w.bg_fill = bg; w.weak_bg_fill = bg; w.corner_radius = r; w.expansion = 0.0;
         w.bg_stroke = Stroke::new(1.0, LINE);
         w.fg_stroke = Stroke::new(1.0, fg);
     }
-    v.widgets.hovered.bg_stroke = Stroke::new(1.0, Color32::from_gray(70));
-    v.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_gray(110));
+    v.widgets.hovered.bg_stroke = Stroke::new(1.0, PICK);
+    v.widgets.active.bg_stroke = Stroke::new(1.0, RED);
     v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, LINE);
     ctx.set_style(s);
 }
@@ -117,7 +117,10 @@ pub fn tool(ui: &mut Ui, g: &str, name: &str, on: bool, size: Vec2, tip: &str) -
     let (r, p) = ui.allocate_exact_size(size, Sense::click());
     let en = ui.is_enabled();
     let lit = on || (en && p.hovered());
-    if on { ui.painter().rect_filled(r.shrink(1.5), 5.0, PICK); }
+    if on || p.hovered() || p.is_pointer_button_down_on() {
+        ui.painter().rect_filled(r.shrink(1.5), 5.0, if p.is_pointer_button_down_on(){Color32::from_rgb(12,120,192)}else if on {PICK}else{HOVER});
+        if on || p.is_pointer_button_down_on() {glass(ui.painter(),r.shrink(1.5));ui.painter().vline(r.left()+1.,r.shrink(6.).y_range(),Stroke::new(2.,RED));}
+    }
     let col = if !en { fade(DIM, 0.4) } else if lit { Color32::WHITE } else { DIM };
     let c = if name.is_empty() { r.center() } else { r.center() - vec2(0.0, 7.0) };
     glyph(ui.painter(), c, g, if name.is_empty() { (size.min_elem() * 0.56).min(20.0) } else { 19.0 }, col);
@@ -160,8 +163,8 @@ fn push(ui: &mut Ui, s: &str, main: bool) -> Response {
     let g = ui.painter().layout_no_wrap(s.to_string(), if main { bold(14.0) } else { font(13.5) }, Color32::PLACEHOLDER);
     let (r, p) = ui.allocate_exact_size(vec2(g.size().x + if main { 28.0 } else { 20.0 }, if main { 30.0 } else { 26.0 }), Sense::click());
     let live = en && (p.hovered() || p.has_focus());
-    let fill = if p.is_pointer_button_down_on() { BG } else if live { Color32::from_rgb(44, 44, 49) } else if main { PICK } else { RAISED };
-    ui.painter().rect(r.shrink(0.5), 5.0, fill, Stroke::new(1.0, if main { Color32::from_gray(74) } else { LINE }), StrokeKind::Inside);
+    let fill = if p.is_pointer_button_down_on() { PICK } else if main { Color32::from_rgb(0,104,187) } else if live { HOVER } else { RAISED };
+    ui.painter().rect(r.shrink(0.5), 5.0, fill, Stroke::new(1.0, if main { RED } else { LINE }), StrokeKind::Inside);
     ui.painter().galley(r.center() - g.size() * 0.5, g, fade(if live || main { Color32::WHITE } else { TEXT }, if en { 1.0 } else { 0.4 }));
     p.widget_info(|| WidgetInfo::labeled(WidgetType::Button, en, s));
     p
@@ -170,3 +173,10 @@ pub fn primary(ui: &mut Ui, s: &str) -> Response { push(ui, s, true) }
 pub fn btn(ui: &mut Ui, s: impl AsRef<str>) -> Response { push(ui, s.as_ref(), false) }
 /// Highlight for a list row.
 pub fn hilite(p: &Painter, r: Rect, k: f32) { if k > 0.0 { p.rect_filled(r, 5.0, fade(PICK, k)); } }
+
+pub fn glass(p:&Painter,r:Rect){
+    for (d,a) in [(3.,18),(1.5,42),(0.,180)]{
+        p.rect_stroke(r.expand(d),5.,Stroke::new(1.5,Color32::from_rgba_unmultiplied(24,201,255,a)),StrokeKind::Inside);
+    }
+    p.rect_filled(Rect::from_min_max(r.min,r.right_center()),4.,Color32::from_white_alpha(16));
+}

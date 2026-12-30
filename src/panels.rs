@@ -7,7 +7,7 @@ use glam::Vec3;
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Tab { #[default] Object, Mods, Mat, Sculpt, Scene, Fx }
 #[derive(Default)]
-pub struct Panels { pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, /** The explorer has its own panel. */ pub split: bool }
+pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, /** The explorer has its own panel. */ pub split: bool }
 
 fn label(ui: &mut Ui, s: &str) { ui.allocate_ui_with_layout(vec2(94.0, 26.0), Layout::left_to_right(Align::Center), |ui| { ui.set_min_size(vec2(94.0, 26.0)); ui.add(Label::new(RichText::new(s).color(DIM)).truncate()); }); }
 fn row<R>(ui: &mut Ui, s: &str, f: impl FnOnce(&mut Ui) -> R) -> R { ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), Layout::left_to_right(Align::Center), |ui| { label(ui, s); f(ui) }).inner }
@@ -71,25 +71,23 @@ impl Panels {
         let lamp = ed.active().is_some_and(|o| o.lamp.is_some());
         if !self.sculpting {
             let id = ed.sel.last().copied();
-            if fx && self.was != id { self.tab = Tab::Fx; self.layer = 0; }
-            if ed.vfx && !fx && self.tab != Tab::Scene { self.tab = Tab::Fx; }
-            if !fx && !ed.vfx && self.tab == Tab::Fx || fx && matches!(self.tab, Tab::Mods | Tab::Mat) { self.tab = if fx { Tab::Fx } else { Tab::Object }; }
+            if self.tab == Tab::Fx || fx && matches!(self.tab, Tab::Mods | Tab::Mat) { self.tab = Tab::Object; }
             if lamp && matches!(self.tab, Tab::Mods | Tab::Mat) { self.tab = Tab::Object; }
             self.was = id;
         }
-        if !phone && self.split { ui.label(RichText::new("Properties").font(bold(14.0))); ui.add_space(4.0); }
+        if !phone && self.split { ui.horizontal(|ui| {glyph_title(ui,ph::SLIDERS_HORIZONTAL,"Properties"); ui.with_layout(Layout::right_to_left(Align::Center),|ui| {if btn(ui,"-").on_hover_text("Minimize Properties").clicked(){self.props_hidden=true;}});}); ui.separator(); ui.add_space(4.0); }
         if !phone && self.tab == Tab::Scene { self.tab = Tab::Object; }
-        let mut t = if ed.mode == Mode::Sculpt { vec![(Tab::Sculpt, "Brush")] } else { if fx { vec![(Tab::Fx, "Effect"), (Tab::Object, "Object")] } else if ed.vfx { vec![(Tab::Fx, "Effects")] } else if lamp { vec![(Tab::Object, "Light")] } else { vec![(Tab::Object, "Object"), (Tab::Mods, "Modifiers")] } };
-        if !fx && !ed.vfx && !lamp { t.push((Tab::Mat, "Material")); }
+        let mut t = if ed.mode == Mode::Sculpt { vec![(Tab::Sculpt, "Brush")] } else { if fx { vec![(Tab::Object, "Object")] } else if lamp { vec![(Tab::Object, "Light")] } else { vec![(Tab::Object, "Object"), (Tab::Mods, "Modifiers")] } };
+        if !fx && !lamp { t.push((Tab::Mat, "Material")); }
         if phone { t.insert(0, (Tab::Scene, "Scene")); }
         if let Some(x) = tabs(ui, "tabs", self.tab, &t) { self.tab = x; }
         if self.tab == Tab::Scene { ui.add_space(6.0); ScrollArea::vertical().id_salt("scene").auto_shrink([false, false]).show(ui, |ui| self.outliner(ui, ed)); return act; }
         ui.add_space(4.0);
         ScrollArea::vertical().id_salt("props").auto_shrink([false, false]).show(ui, |ui| {
             if self.tab == Tab::Sculpt { return self.sculpt(ui, ed, &mut act); }
-            if self.tab == Tab::Fx && !fx { return Self::presets(ui, &mut act); }
+            if fx { ui.small("VFX in progress · AI only"); return; }
             let Some(mut o) = ed.active().cloned() else { ui.add_space(20.0); ui.vertical_centered(|ui| ui.label(RichText::new("Select an object to see its settings").color(DIM))); return; };
-            let ch = match self.tab { Tab::Object => self.object(ui, ed, &mut o, &mut act), Tab::Mods => self.mods(ui, ed, &mut o), Tab::Fx => self.effect(ui, &mut o), _ => self.mats(ui, ed, &mut o) };
+            let ch = match self.tab { Tab::Object => self.object(ui, ed, &mut o, &mut act), Tab::Mods => self.mods(ui, ed, &mut o), Tab::Fx => None, _ => self.mats(ui, ed, &mut o) };
             if let Some(w) = ch { self.changed(ed, w); let (id, was) = (o.id, ed.scene.get(o.id).map(crate::anim::Pose::of)); if let Some(x) = ed.scene.get_mut(id) { *x = o; } if let Some(w) = was { ed.moved(id, w); } if ed.anim { ed.pose(); } }
             ui.add_space(20.0);
         });
@@ -98,7 +96,7 @@ impl Panels {
 
     /// The list of everything in the scene.
     pub fn explorer(&mut self, ui: &mut Ui, ed: &mut Editor) {
-        ui.label(RichText::new("Explorer").font(bold(14.0)));
+        ui.horizontal(|ui| {glyph_title(ui,ph::FOLDER_OPEN,"Explorer"); ui.with_layout(Layout::right_to_left(Align::Center),|ui| {if btn(ui,"-").on_hover_text("Minimize Explorer").clicked(){self.explorer_hidden=true;}});}); ui.separator();
         ui.add(TextEdit::singleline(&mut self.filter).hint_text("Search parts").desired_width(f32::INFINITY).margin(vec2(8.0, 4.0)));
         ui.add_space(4.0);
         ScrollArea::vertical().id_salt("explorer list").auto_shrink([false, false]).show(ui, |ui| self.outliner(ui, ed));
@@ -111,17 +109,15 @@ impl Panels {
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(22.0, 22.0), Sense::hover());
             let c = r.center(); let p = ui.painter();
-            p.circle_filled(c, 9.0, Color32::from_rgb(52, 139, 235));
-            p.add(Shape::convex_polygon(vec![c+vec2(-7.0,-3.0),c+vec2(-2.0,-7.0),c+vec2(2.0,-3.0),c+vec2(-1.0,1.0),c+vec2(-4.0,5.0)],Color32::from_rgb(95,220,135),Stroke::NONE));
-            p.add(Shape::convex_polygon(vec![c+vec2(4.0,-2.0),c+vec2(8.0,0.0),c+vec2(4.0,7.0),c+vec2(1.0,3.0)],Color32::from_rgb(95,220,135),Stroke::NONE));
-            ui.label(RichText::new("Workspace").font(bold(12.0)));
+            glyph(p,c,ph::STACK,18.,RED);
+            ui.label(RichText::new("Scene").font(bold(12.0)));
         });
         ui.horizontal(|ui| {
             let (r, _) = ui.allocate_exact_size(vec2(22.0, 20.0), Sense::hover());
-            let p = ui.painter(); let c = r.center(); let gold = Color32::from_rgb(245,185,65);
+            let p = ui.painter(); let c = r.center(); let gold = RED;
             p.rect_filled(Rect::from_min_size(c+vec2(-8.0,-7.0),vec2(7.0,5.0)),2.0,gold);
             p.rect_filled(Rect::from_min_size(c+vec2(-8.0,-4.0),vec2(17.0,12.0)),2.0,gold);
-            ui.label(RichText::new("Objects").color(DIM));
+            ui.label(RichText::new(format!("Objects ({})",ed.scene.objects.len())).color(DIM));
         });
         let rows: Vec<(usize, u64, String, bool, bool, Option<Prim>, bool, u8)> = ed.scene.objects.iter().enumerate().filter(|o| q.is_empty() || o.1.name.to_lowercase().contains(&q)).map(|(i, o)| (i, o.id, o.name.clone(), o.visible, o.locked, o.prim, !o.mods.is_empty(), if o.fx.is_some() { 1 } else if o.lamp.is_some() { 2 } else if o.bone.is_some() { 3 } else { 0 })).collect();
         if rows.is_empty() { ui.add_space(14.0); ui.vertical_centered(|ui| ui.label(RichText::new(if q.is_empty() { "The scene is empty. Use Add to place a shape." } else { "Nothing matches" }).color(DIM))); }
@@ -132,10 +128,10 @@ impl Panels {
             let act = ed.sel.last() == Some(&id);
             let hov = ui.rect_contains_pointer(r);
             if hov { ui.painter().rect_filled(r, 7.0, RAISED); }
-            if sel { hilite(ui.painter(), r, 1.0); }
+            if sel { hilite(ui.painter(), r, 1.0); ui.painter().vline(r.left()+1.,r.shrink(3.).y_range(),Stroke::new(2.,RED)); }
             let c = if !vis { fade(DIM, 0.6) } else if act { Color32::WHITE } else { TEXT };
             let g = if fx == 1 { ph::SPARKLE } else if fx == 2 { ph::LIGHTBULB } else if fx == 3 { ph::BONE } else { prim.map(prim_icon).unwrap_or(ph::POLYGON) };
-            glyph(ui.painter(), r.left_center() + vec2(16.0, 0.0), g, 16.0, fade(match fx { 1 => Color32::from_rgb(210,125,255), 2 => Color32::from_rgb(255,205,80), 3 => Color32::from_rgb(110,225,170), _ if prim.is_some() => Color32::from_rgb(80,175,255), _ => Color32::from_rgb(180,145,255) }, if vis { 1.0 } else { 0.5 }));
+            glyph(ui.painter(), r.left_center() + vec2(16.0, 0.0), g, 16.0, fade(if sel {TEXT} else {RED}, if vis { 1.0 } else { 0.5 }));
             if self.rename.as_ref().is_some_and(|x| x.0 == id) {
                 let t = &mut self.rename.as_mut().unwrap().1;
                 let e = ui.put(Rect::from_min_max(r.min + vec2(30.0, 2.0), r.max - vec2(60.0, 2.0)), TextEdit::singleline(t).margin(vec2(5.0, 2.0)));
@@ -280,21 +276,6 @@ impl Panels {
 
     fn mods(&mut self, ui: &mut Ui, ed: &mut Editor, o: &mut Object) -> Option<&'static str> {
         let mut ch = None;
-        head(ui, "Shell & cavities");
-        ui.horizontal(|ui| {
-            if btn(ui, "Create shell").on_hover_text("Add editable wall thickness to an open or thin surface").clicked() {
-                let (a, b) = o.mesh.bounds();
-                let thickness = ((b - a).max_element() * 0.02).clamp(0.001, 0.25);
-                o.mods.push(Modifier { on: true, m: Mod::Solidify { thickness, offset: -1.0 } });
-                ch = Some("Add Shell");
-            }
-            if btn(ui, "Boolean cut").on_hover_text("Add a subtractive cutter. Choose its object below.").clicked() {
-                o.mods.push(Modifier { on: true, m: Mod::Boolean { op: BoolOp::Difference, target: None } });
-                ch = Some("Add Boolean Cut");
-            }
-        });
-        ui.add(Label::new(RichText::new("Shell adds real thickness. Boolean cut subtracts another mesh to make holes, channels and recessed cavities. Both stay editable until applied.").color(DIM).small()).wrap());
-        ui.add_space(5.0);
         ui.menu_button(RichText::new(format!("{}  Add modifier", ph::PLUS)), |ui| { ui.set_min_width(190.0); ui.spacing_mut().item_spacing.y = 0.0; for m in Mod::all() { if pick(ui, mod_icon(&m), m.name()).clicked() { let mut m = m; if let Mod::Bevel { width, .. } = &mut m { let (a, b) = o.mesh.bounds(); *width = (b - a).max_element() * 0.04; } o.mods.push(Modifier { on: true, m }); ch = Some("Add Modifier"); ui.close_menu(); } } });
         if o.mods.is_empty() { ui.add_space(6.0); ui.add(Label::new(RichText::new("Modifiers change the shape without touching the original mesh. You can edit or remove them any time.").color(DIM)).wrap()); }
         let n = o.mods.len();
@@ -394,6 +375,19 @@ impl Panels {
         });
         let mut skin = None;
         row(ui, "Ready-made", |ui| { ComboBox::from_id_salt("skin").width(ui.available_width() - 8.0).selected_text("Pick a texture").show_ui(ui, |ui| for t in crate::tex::PRESETS { if ui.selectable_label(false, t).clicked() { skin = Some(t); } }); });
+        head(ui,"Surface finishes");
+        ui.horizontal_wrapped(|ui| {
+            for (name, rgb, metal, rough) in [
+                ("Gold",[1.,0.77,0.34],1.,0.21),("Chrome",[0.89,0.91,0.94],1.,0.07),
+                ("Copper",[0.96,0.58,0.39],1.,0.26),("Lacquer",[0.78,0.025,0.055],0.32,0.15),
+                ("Porcelain",[0.95,0.94,0.90],0.,0.19),("Graphite",[0.24,0.25,0.27],0.72,0.42)] {
+                if btn(ui,name).clicked() {
+                    m.color=[rgb[0],rgb[1],rgb[2],1.]; m.metallic=metal; m.roughness=rough; m.emission=0.;
+                    ed.shading=crate::render::Shading::Material;
+                    ch=Some("Surface finish");
+                }
+            }
+        });
         head(ui, "Presets");
         ui.horizontal_wrapped(|ui| for (n, me, ro, gl, al) in [("Plastic", 0.0, 0.45, 0.0, 1.0), ("Metal", 1.0, 0.25, 0.0, 1.0), ("Rubber", 0.0, 0.95, 0.0, 1.0), ("Glass", 0.0, 0.05, 0.0, 0.3), ("Neon", 0.0, 0.5, 1.5, 1.0)] { if btn(ui, n).clicked() { (m.metallic, m.roughness, m.emission, m.color[3]) = (me, ro, gl, al); ch = Some("Material Preset"); } });
         if ed.shading != crate::render::Shading::Material { ui.add_space(6.0); if btn(ui, "Switch to Material view").clicked() { ed.shading = crate::render::Shading::Material; } }
@@ -405,56 +399,17 @@ impl Panels {
     }
 
     fn sculpt(&mut self, ui: &mut Ui, ed: &mut Editor, act: &mut Option<C>) {
-        head(ui, match ed.brush {
-            Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay", Brush::Layer => "Layer",
-            Brush::Inflate => "Inflate", Brush::Crease => "Crease", Brush::Smooth => "Smooth",
-            Brush::Elastic => "Elastic", Brush::Flatten => "Flatten", Brush::Scrape => "Scrape",
-            Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask",
-        });
-        head(ui, "Brushes");
-        let brushes = [
-            (Brush::Draw, "Draw", "Push the surface outward."),
-            (Brush::Sharp, "Sharp", "A tighter, sharper sculpt stroke."),
-            (Brush::Clay, "Clay", "Build up a broad clay-like surface."),
-            (Brush::Layer, "Layer", "Build a flatter layer along the stroke."),
-            (Brush::Inflate, "Inflate", "Expand along each vertex normal."),
-            (Brush::Crease, "Crease", "Pull a narrow groove into the surface."),
-            (Brush::Smooth, "Smooth", "Relax uneven surface detail."),
-            (Brush::Elastic, "Elastic", "Gently relax vertex spacing."),
-            (Brush::Flatten, "Flatten", "Flatten the surface under the brush."),
-            (Brush::Scrape, "Scrape", "Scrape away raised surface areas."),
-            (Brush::Pinch, "Pinch", "Pull surface detail toward the stroke center."),
-            (Brush::Grab, "Grab", "Move a region while preserving its shape."),
-            (Brush::Mask, "Mask", "Protect or unprotect parts of the mesh."),
-        ];
-        ui.columns(2, |cols| {
-            for (i, (brush, name, help)) in brushes.iter().enumerate() {
-                let response = cols[i % 2].selectable_label(ed.brush == *brush, *name);
-                if response.clicked() { ed.brush = *brush; }
-                response.on_hover_text(*help);
-            }
-        });
-        head(ui, "Brush settings");
-        slide(ui, "Radius", &mut ed.brush_r, 0.02..=3.0);
+        head(ui, match ed.brush { Brush::Draw => "Draw", Brush::Clay => "Clay", Brush::Inflate => "Inflate", Brush::Crease => "Crease", Brush::Smooth => "Smooth", Brush::Flatten => "Flatten", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask" });
+        slide(ui, "Size", &mut ed.brush_r, 0.02..=3.0);
         slide(ui, "Strength", &mut ed.brush_s, 0.02..=1.0);
-        ui.checkbox(&mut ed.sym, "X-axis symmetry");
+        ui.checkbox(&mut ed.sym, "Mirror across X");
         ui.add_space(4.0);
-        ui.add(Label::new(RichText::new("Ctrl reverses the brush. Shift smooths while sculpting. Drag outside the mesh to orbit the view. For deep openings and enclosed cavities, use Boolean Cut in Modifiers.").color(DIM)).wrap());
-        ui.horizontal(|ui| {
-            for (name, radius) in [("S", 0.08), ("M", 0.22), ("L", 0.55), ("XL", 1.0)] {
-                if ui.selectable_label((ed.brush_r - radius).abs() < 0.01, name).clicked() { ed.brush_r = radius; }
-            }
-        });
-        ui.horizontal(|ui| {
-            for (name, strength) in [("25%", 0.25), ("50%", 0.5), ("100%", 1.0)] {
-                if ui.selectable_label((ed.brush_s - strength).abs() < 0.01, name).clicked() { ed.brush_s = strength; }
-            }
-        });
-        head(ui, "Masking");
+        ui.add(Label::new(RichText::new("Hold Ctrl to push in, Shift to smooth. Drag outside the model to look around.").color(DIM)).wrap());
+        head(ui, "Mask");
         ui.horizontal(|ui| { if btn(ui, "Clear").clicked() { *act = Some(C::None); } if btn(ui, "Invert").clicked() { *act = Some(C::Invert); } });
         head(ui, "Detail");
-        let (n, faces) = ed.active().map(|o| (o.mesh.pos.len(), o.mesh.faces.len())).unwrap_or_default();
-        ui.label(RichText::new(format!("{n} vertices  ·  {faces} faces")).color(DIM));
+        let n = ed.active().map(|o| o.mesh.pos.len()).unwrap_or(0);
+        ui.label(RichText::new(format!("{n} vertices")).color(DIM));
         ui.horizontal(|ui| {
             if ui.add_enabled(n < 120_000, Button::new("Subdivide")).clicked() { ed.push("Subdivide"); if let Some(o) = ed.active_mut() { o.mesh = std::sync::Arc::new(catmull_clark(&o.mesh)); o.prim = None; } ed.mask.clear(); }
             if btn(ui, "Remesh").on_hover_text("Rebuild with even quads").clicked() { *act = Some(C::Remesh); }
@@ -514,4 +469,10 @@ fn pick(ui: &mut Ui, g: &str, name: &str) -> Response {
     ui.painter().text(r.left_center() + vec2(35.0 + h * 3.0, 0.0), Align2::LEFT_CENTER, name, font(13.5), mix(TEXT, Color32::WHITE, h));
     s.widget_info(|| WidgetInfo::labeled(WidgetType::Button, true, name));
     s
+}
+
+fn glyph_title(ui:&mut Ui, icon:&str, label:&str) {
+    let (r,_)=ui.allocate_exact_size(Vec2::splat(22.),Sense::hover());
+    glyph(ui.painter(),r.center(),icon,18.,RED);
+    ui.label(RichText::new(label).font(bold(14.)).color(TEXT));
 }

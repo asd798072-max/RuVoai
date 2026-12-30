@@ -1,4 +1,4 @@
-//! Import and export. Files use Y-up; RuForma Studio uses Z-up, so everything is converted on the way through.
+//! Import and export. Files use Y-up; RuVoai uses Z-up, so everything is converted on the way through.
 use crate::{mesh::*, prims::*, scene::*};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use std::{collections::HashMap, path::Path, sync::Arc};
@@ -10,7 +10,7 @@ fn up(p: Vec3) -> Vec3 { Vec3::new(p.x, p.z, -p.y) }
 fn to_z() -> Mat4 { Mat4::from_rotation_x(std::f32::consts::FRAC_PI_2) }
 
 #[cfg_attr(any(target_os = "android", target_os = "ios"), allow(dead_code))]
-pub const IMPORT_EXT: [&str; 9] = ["glb", "gltf", "fbx", "obj", "stl", "rbxm", "rbxmx", "real", "zip"];
+pub const IMPORT_EXT: [&str; 10] = ["json", "glb", "gltf", "fbx", "obj", "stl", "rbxm", "rbxmx", "real", "zip"];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Fmt { Glb, Fbx, Obj, Stl, Rbxm, Rbxmx, /** Code for a car. */ Luau }
@@ -19,11 +19,11 @@ impl Fmt {
     pub fn ext(self) -> &'static str { match self { Fmt::Glb => "glb", Fmt::Fbx => "fbx", Fmt::Obj => "obj", Fmt::Stl => "stl", Fmt::Rbxm => "rbxm", Fmt::Rbxmx => "rbxmx", Fmt::Luau => "luau" } }
     pub fn about(self) -> &'static str {
         match self {
-            Fmt::Glb => "Best for Roblox Studio's 3D importer, web and engines. Keeps materials and textures.",
+            Fmt::Glb => "Keeps meshes, materials, textures, skin weights, bones and timeline animation.",
             Fmt::Fbx => "For Blender, Unity, Unreal and Maya. Keeps materials and names.",
             Fmt::Obj => "Simple geometry with an .mtl file alongside.",
             Fmt::Stl => "For 3D printing. Shape only.",
-            Fmt::Rbxm => "Roblox model you can drag into Studio. Basic shapes become real parts and effects become ParticleEmitters.",
+            Fmt::Rbxm => "Parts and effects for Roblox. Use GLB for skinned meshes and animation.",
             Fmt::Rbxmx => "Same as RBXM, in readable XML.",
             Fmt::Luau => "Code that makes this car drive in Roblox, with springs, steering and doors that open. Bring the GLB into Studio, then put this in a Script inside it.",
         }
@@ -31,40 +31,70 @@ impl Fmt {
 }
 #[derive(Clone)]
 pub struct ExportOpts { pub only: Option<Vec<u64>>, pub scale: f32, pub max_tris: usize }
-impl Default for ExportOpts { fn default() -> Self { ExportOpts { only: None, scale: 1.0, max_tris: 1500 } } }
+impl Default for ExportOpts { fn default() -> Self { ExportOpts { only: None, scale: 1.0, max_tris: 20000 } } }
 
 struct Item<'a> { o: &'a Object, m: Mesh }
 fn items<'a>(s: &'a Scene, op: &ExportOpts) -> Vec<Item<'a>> {
     s.objects.iter().filter(|o| match &op.only { Some(l) => l.contains(&o.id), None => o.visible }).map(|o| Item { o, m: s.eval(o) }).filter(|i| !i.m.faces.is_empty()).collect()
 }
 
+// Budget evaluated source triangles across the entire download. Never truncate a surface.
+fn fit_roblox(items: &mut [Item], limit: usize) -> Res<usize> {
+    let total: usize = items.iter().map(|i| i.m.tri_count()).sum();
+    if total <= limit { return Ok(0); }
+    let floor = |i: &Item| {
+        let n = i.m.tri_count();
+        if !i.o.mesh_id.is_empty() || i.o.prim.is_some() && i.o.mods.iter().all(|m| !m.on)
+            && matches!(i.o.prim, Some(Prim::Cube | Prim::CornerWedge | Prim::Wedge)) { n } else { n.min(4) }
+    };
+    let fixed: usize = items.iter().map(floor).sum();
+    if fixed > limit { return Err(format!("These objects need at least {fixed} source triangles. Select fewer objects.")); }
+    let mut reduced = 0;
+    for i in items.iter_mut() {
+        let n = i.m.tri_count();
+        let min = floor(i);
+        let target = min + ((n-min) as f64 * (limit-fixed) as f64 / (total-fixed) as f64) as usize;
+        if n <= target { continue; }
+        let mesh = crate::modifiers::decimate(&i.m, target as f32 / n as f32);
+        if mesh.faces.is_empty() { return Err(format!("{} lost its geometry. Select fewer objects.", i.o.name)); }
+        i.m = mesh;
+        reduced += 1;
+    }
+    if items.iter().map(|i| i.m.tri_count()).sum::<usize>() > limit {
+        return Err("Could not simplify safely within the budget. Export a smaller selection.".into());
+    }
+    Ok(reduced)
+}
+
 /// Returns a short human summary.
 pub fn export(s: &Scene, path: &Path, f: Fmt, op: &ExportOpts) -> Res<String> {
     let s = &s.resting();
     if f == Fmt::Luau { std::fs::write(path, crate::drive::luau(s)?).map_err(es)?; return Ok("the car's Roblox code".into()); }
-    let it = items(s, op);
+    let mut it = items(s, op);
     let lamps: Vec<&Object> = s.objects.iter().filter(|o| o.lamp.is_some() && match &op.only { Some(l) => l.contains(&o.id), None => o.visible }).collect();
     let fx: Vec<&Object> = s.objects.iter().filter(|o| o.fx.is_some() && match &op.only { Some(l) => l.contains(&o.id), None => o.visible }).collect();
     let roblox = matches!(f, Fmt::Rbxm | Fmt::Rbxmx);
     if it.is_empty() && !fx.is_empty() && !roblox { return Err(format!("{} files can't hold effects. RBXM can", f.ext().to_uppercase())); }
     if it.is_empty() && fx.is_empty() && !(roblox && !lamps.is_empty()) { return Err("Nothing to export: no visible geometry".into()); }
+    let reduced = if roblox { fit_roblox(&mut it, op.max_tris.clamp(1,20000))? } else { 0 };
     let n = it.len();
     let tris: usize = it.iter().map(|i| i.m.tri_count()).sum();
     let mut note = format!("{n} object{}, {tris} triangles", if n == 1 { "" } else { "s" });
     match f {
-        Fmt::Glb => std::fs::write(path, glb(s, &it, &lamps, op.scale)?).map_err(es)?,
+        Fmt::Glb => std::fs::write(path, glb(s, &it, &lamps, op.scale, s.car.is_some())?).map_err(es)?,
         Fmt::Stl => std::fs::write(path, stl(&it, op.scale)).map_err(es)?,
         Fmt::Obj => obj(&it, op.scale, path)?,
         Fmt::Fbx => std::fs::write(path, fbx(&it, op.scale)).map_err(es)?,
         Fmt::Luau => {}
         Fmt::Rbxm | Fmt::Rbxmx => {
-            let (dom, c) = rbx(&it, &fx, &lamps, op);
+            let (dom, c) = rbx(&it, &fx, &lamps, op)?;
             let mut b = vec![];
             let kids = dom.root().children().to_vec();
             if f == Fmt::Rbxm { rbx_binary::to_writer(&mut b, &dom, &kids).map_err(es)? } else { rbx_xml::to_writer_default(&mut b, &dom, &kids).map_err(es)? }
             std::fs::write(path, b).map_err(es)?;
             note = format!("{n} object{}, {} parts", if n == 1 { "" } else { "s" }, c.parts);
-            if c.reduced > 0 { note += &format!(", {} simplified to fit", c.reduced); }
+            note += &format!(", {tris} source triangles");
+            if reduced > 0 { note += &format!(", {reduced} simplified"); }
         }
     }
     if !lamps.is_empty() { note += &if roblox || f == Fmt::Glb { format!(", {} light{}", lamps.len(), if lamps.len() == 1 { "" } else { "s" }) } else { ". Lights were left out, since this format can't hold them".into() }; }
@@ -75,7 +105,7 @@ pub fn export(s: &Scene, path: &Path, f: Fmt, op: &ExportOpts) -> Res<String> {
 
 // ------------------------------------------------------------------ GLB
 
-fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
+fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32, split_for_roblox: bool) -> Res<Vec<u8>> {
     use serde_json::json;
     let mut bin: Vec<u8> = vec![];
     let (mut views, mut acc, mut meshes, mut nodes, mut mats, mut imgs, mut texs) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
@@ -105,10 +135,12 @@ fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
             }
             mats.push(j);
         }
+        let pulls=i.o.skin.as_ref().map(|skin|skin.weigh(&i.m));
         let cn = corner_normals(&i.m, i.o.smooth_angle);
         let mut prims = vec![];
         for mi in 0..i.o.mats.len().max(1) {
-            let mut map: HashMap<[u32; 8], u32> = HashMap::new();
+            let mut map: HashMap<([u32; 8],u32), u32> = HashMap::new();
+            let mut source=vec![];
             let (mut p, mut n, mut u, mut idx) = (vec![], vec![], vec![], vec![]);
             let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
             for (fi, f) in i.m.faces.iter().enumerate() {
@@ -117,17 +149,18 @@ fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
                     let (a, b, w) = (up(i.m.pos[f.v[c] as usize]), up(cn[fi][c]), f.uv[c]);
                     let key = [a.x, a.y, a.z, b.x, b.y, b.z, w.x, w.y].map(f32::to_bits);
                     let next = map.len() as u32;
-                    idx.push(*map.entry(key).or_insert_with(|| { p.extend(a.to_array()); n.extend(b.to_array()); u.extend([w.x, 1.0 - w.y]); lo = lo.min(a); hi = hi.max(a); next }));
+                    idx.push(*map.entry((key,if pulls.is_some(){f.v[c]}else{0})).or_insert_with(|| { source.push(f.v[c]); p.extend(a.to_array()); n.extend(b.to_array()); u.extend([w.x, 1.0 - w.y]); lo = lo.min(a); hi = hi.max(a); next }));
                 } }
             }
             if idx.is_empty() { continue; }
             // Roblox takes no mesh of more than 20,000 triangles, so a big skin on a car goes in pieces that meet exactly.
-            let whole = sc.car.is_none() || idx.len() <= MOST * 3;
+            let whole = !split_for_roblox || idx.len() <= MOST * 3;
             for (piece, idx) in if whole { vec![idx] } else { idx.chunks(MOST * 3).map(<[u32]>::to_vec).collect() }.into_iter().enumerate() {
+            let mut remap=Vec::new();
             let (p, n, u, idx, lo, hi) = if whole { (std::mem::take(&mut p), std::mem::take(&mut n), std::mem::take(&mut u), idx, lo, hi) } else {
                 let mut new: HashMap<u32, u32> = HashMap::new();
                 let (mut a, mut b, mut c, mut lo, mut hi) = (vec![], vec![], vec![], Vec3::MAX, Vec3::MIN);
-                let idx = idx.iter().map(|i| { let next = new.len() as u32; *new.entry(*i).or_insert_with(|| { let i = *i as usize; let q = Vec3::from_slice(&p[i * 3..]); (lo, hi) = (lo.min(q), hi.max(q)); a.extend(q.to_array()); b.extend_from_slice(&n[i * 3..i * 3 + 3]); c.extend_from_slice(&u[i * 2..i * 2 + 2]); next }) }).collect::<Vec<u32>>();
+                let idx = idx.iter().map(|i| { let next = new.len() as u32; *new.entry(*i).or_insert_with(|| { let i = *i as usize; remap.push(source[i]); let q = Vec3::from_slice(&p[i * 3..]); (lo, hi) = (lo.min(q), hi.max(q)); a.extend(q.to_array()); b.extend_from_slice(&n[i * 3..i * 3 + 3]); c.extend_from_slice(&u[i * 2..i * 2 + 2]); next }) }).collect::<Vec<u32>>();
                 (a, b, c, idx, lo, hi)
             };
             let by = |v: &[f32]| v.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<u8>>();
@@ -140,6 +173,15 @@ fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
             acc.push(json!({"bufferView":vu,"componentType":5126,"count":cnt,"type":"VEC2"}));
             acc.push(json!({"bufferView":vi,"componentType":5125,"count":idx.len(),"type":"SCALAR"}));
             let mut pr = json!({"attributes":{"POSITION":b,"NORMAL":b+1,"TEXCOORD_0":b+2},"indices":b+3});
+            if let Some(pulls)=&pulls{
+                let ids=if whole{&source}else{&remap};
+                let joints:Vec<u8>=ids.iter().flat_map(|&v|pulls[v as usize].0).flat_map(u16::to_le_bytes).collect();
+                let weights:Vec<u8>=ids.iter().flat_map(|&v|pulls[v as usize].1).flat_map(f32::to_le_bytes).collect();
+                for (attr,ty,data) in [("JOINTS_0",5123,joints),("WEIGHTS_0",5126,weights)]{
+                    pr["attributes"][attr]=json!(acc.len());
+                    acc.push(json!({"bufferView":view(&mut bin,&data,Some(34962)),"componentType":ty,"count":cnt,"type":"VEC4"}));
+                }
+            }
             if !i.o.mats.is_empty() { pr["material"] = json!(base + mi); }
             if piece == 0 { prims.push(pr); } else { extra.push((nodes.len(), format!("{} piece {}", i.o.name, piece + 1), pr)); }
             }
@@ -159,11 +201,49 @@ fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
         nodes.push(json!({"name":o.name,"translation":up(o.pos*k).to_array(),"rotation":aim(o.quat()).to_array(),"extensions":{"KHR_lights_punctual":{"light":bulbs.len()}}}));
         bulbs.push(b);
     }
-    let roots = nodes.len();
+    let mut roots:Vec<usize>=(0..nodes.len()).collect();
+    let bones:Vec<_>=sc.objects.iter().filter(|o|o.bone.is_some()).collect();
+    let index:HashMap<_,_>=bones.iter().enumerate().map(|(i,o)|(o.id,nodes.len()+i)).collect();
+    let y=to_z().inverse();
+    let local=|o:&Object,world:Mat4,poses:Option<&HashMap<u64,crate::anim::Pose>>|{
+        let parent=o.attach.and_then(|id|index.get(&id).and_then(|_|sc.get(id)));
+        let relative=if let Some(p)=parent{
+            let m=poses.and_then(|v|v.get(&p.id)).map_or_else(||p.mat(),|v|Mat4::from_scale_rotation_translation(v.scale,v.rot,v.pos));
+            m.inverse()*world
+        }else{world};
+        let (scale,rot,pos)=(y*relative*to_z()).to_scale_rotation_translation();
+        (scale,rot.normalize(),pos*k)
+    };
+    let mut children:HashMap<usize,Vec<usize>>=HashMap::new();
+    for o in &bones{
+        let (s,q,p)=local(o,o.mat(),None);
+        if let Some(parent)=o.attach.and_then(|id|index.get(&id)){
+            children.entry(*parent).or_default().push(nodes.len());
+        }else{roots.push(nodes.len());}
+        nodes.push(json!({"name":o.name,"translation":p.to_array(),"rotation":q.to_array(),"scale":s.to_array()}));
+    }
+    for (n,c) in children {nodes[n]["children"]=json!(c);}
+    let mut skins=vec![];
+    for (i,item) in it.iter().enumerate(){
+        let Some(skin)=&item.o.skin else{continue};
+        let mut joints=vec![];
+        let mut bytes=vec![];
+        for (bi,bone) in skin.bones.iter().enumerate(){
+            joints.push(*index.get(&bone.id).ok_or("Missing joint in skin")?);
+            let mut m=y*skin.bind.get(bi).copied().unwrap_or_else(||sc.get(bone.id).unwrap().mat().inverse()*item.o.mat())*to_z();
+            m.w_axis=(m.w_axis.truncate()*k).extend(1.);
+            bytes.extend(m.to_cols_array().into_iter().flat_map(f32::to_le_bytes));
+        }
+        if joints.is_empty(){return Err("Skin has no bones".into());}
+        nodes[i]["skin"]=json!(skins.len());
+        skins.push(json!({"joints":joints,"inverseBindMatrices":acc.len()}));
+        acc.push(json!({"bufferView":view(&mut bin,&bytes,None),"componentType":5126,"count":skin.bones.len(),"type":"MAT4"}));
+    }
     for (of, name, pr) in extra {
         meshes.push(json!({"name":name,"primitives":[pr]}));
         nodes.push(json!({"name":name,"mesh":meshes.len()-1}));
         let at = nodes.len() - 1;
+        if let Some(s)=nodes[of].get("skin").cloned(){nodes[at]["skin"]=s;}
         match nodes[of].get_mut("children").and_then(|c| c.as_array_mut()) { Some(c) => c.push(json!(at)), None => nodes[of]["children"] = json!([at]) }
     }
     // Attached parts and easings have no equal in the format, so every moving object is recorded 30 times a second.
@@ -171,7 +251,7 @@ fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
     if sc.animated() {
         use crate::anim::*;
         let moving = |o: &Object| { let mut i = Some(o.id); for _ in 0..64 { let Some(x) = i.and_then(|i| sc.get(i)) else { break }; if !x.keys.is_empty() { return true; } i = x.attach; } false };
-        let all: Vec<(usize, u64, bool)> = it.iter().map(|i| i.o).chain(lamps.iter().copied()).enumerate().filter(|x| moving(x.1)).map(|(n, o)| (n, o.id, o.lamp.is_some())).collect();
+        let all: Vec<(usize, u64, bool)> = it.iter().map(|i| i.o).chain(lamps.iter().copied()).chain(bones.iter().copied()).enumerate().filter(|x| moving(x.1)).map(|(n, o)| (n, o.id, o.lamp.is_some())).collect();
         let last = sc.clip.length;
         let mut fr: Vec<u32> = (0..=last).step_by(2).collect();
         if fr.last() != Some(&last) { fr.push(last); }
@@ -184,7 +264,13 @@ fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
                 let (mut p, mut r, mut s) = (vec![], vec![], vec![]);
                 let mut was: Option<Quat> = None;
                 for x in &poses {
+                    let poses=x;
                     let x = x[&id];
+                    if index.contains_key(&id){
+                        let (scale,mut q,pos)=local(sc.get(id).unwrap(),Mat4::from_scale_rotation_translation(x.scale,x.rot,x.pos),Some(poses));
+                        if was.is_some_and(|w|w.dot(q)<0.){q=-q;}
+                        was=Some(q); p.extend(pos.to_array()); r.extend(q.to_array()); s.extend(scale.to_array()); continue;
+                    }
                     let q = if lamp { aim(x.rot) } else { Quat::from_xyzw(x.rot.x, x.rot.z, -x.rot.y, x.rot.w) };
                     let q = if was.is_some_and(|w| w.dot(q) < 0.0) { -q } else { q };
                     was = Some(q);
@@ -201,7 +287,8 @@ fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
         }
     }
     while bin.len() % 4 != 0 { bin.push(0); }
-    let mut j = json!({"asset":{"version":"2.0","generator":"RuForma Studio"},"scene":0,"scenes":[{"nodes":(0..roots).collect::<Vec<_>>()}],"nodes":nodes,"meshes":meshes,"accessors":acc,"bufferViews":views,"buffers":[{"byteLength":bin.len()}]});
+    let mut j = json!({"asset":{"version":"2.0","generator":"RuVoai"},"scene":0,"scenes":[{"nodes":roots}],"nodes":nodes,"meshes":meshes,"accessors":acc,"bufferViews":views,"buffers":[{"byteLength":bin.len()}]});
+    if !skins.is_empty(){j["skins"]=json!(skins);}
     if let Some(a) = anim { j["animations"] = a; }
     if !bulbs.is_empty() { j["extensionsUsed"] = json!(["KHR_lights_punctual"]); j["extensions"] = json!({"KHR_lights_punctual":{"lights":bulbs}}); }
     if !mats.is_empty() { j["materials"] = json!(mats); }
@@ -216,6 +303,7 @@ fn glb(sc: &Scene, it: &[Item], lamps: &[&Object], k: f32) -> Res<Vec<u8>> {
     Ok(o)
 }
 
+mod armature;
 fn imp_gltf(doc: gltf::Document, bufs: Vec<gltf::buffer::Data>, imgs: Vec<gltf::image::Data>) -> Res<Vec<Object>> {
     let mut tex: HashMap<usize, Arc<Tex>> = HashMap::new();
     for i in doc.images() {
@@ -244,6 +332,7 @@ fn imp_gltf(doc: gltf::Document, bufs: Vec<gltf::buffer::Data>, imgs: Vec<gltf::
     }).collect();
     let mut out = vec![];
     let Some(sc) = doc.default_scene().or(doc.scenes().next()) else { return Err("The file has no scene".into()) };
+    let rig=armature::Rig::read(&doc,&bufs)?;
     let mut stack: Vec<(gltf::Node, Mat4)> = sc.nodes().map(|n| (n, Mat4::IDENTITY)).collect();
     while let Some((n, pm)) = stack.pop() {
         let w = pm * Mat4::from_cols_array_2d(&n.transform().matrix());
@@ -251,6 +340,7 @@ fn imp_gltf(doc: gltf::Document, bufs: Vec<gltf::buffer::Data>, imgs: Vec<gltf::
         let Some(me) = n.mesh() else { continue };
         let mut m = Mesh::default();
         let mut used: Vec<Material> = vec![];
+        let mut weights=vec![];
         for p in me.primitives() {
             use gltf::mesh::Mode::*;
             let r = p.reader(|b| bufs.get(b.index()).map(|d| &d[..]));
@@ -259,6 +349,20 @@ fn imp_gltf(doc: gltf::Document, bufs: Vec<gltf::buffer::Data>, imgs: Vec<gltf::
             // Vertices come in already converted to Z-up.
             m.pos.extend(pos.map(|p| Vec3::new(p[0], -p[2], p[1])));
             let cnt = m.pos.len() as u32 - base;
+            if let Some(skin)=n.skin(){
+                let count=skin.joints().len();
+                let js=r.read_joints(0).ok_or("Missing JOINTS_0")?.into_u16();
+                let ws=r.read_weights(0).ok_or("Missing WEIGHTS_0")?.into_f32();
+                for (mut j,mut w) in js.zip(ws){
+                    for i in 0..4 {
+                        if w[i]==0. {j[i]=0;}
+                        if j[i] as usize>=count || !w[i].is_finite() || w[i]<0. {return Err("Invalid bone weight".into());}
+                    }
+                    let total=w.iter().sum::<f32>();
+                    if total<=0. {w=[1.,0.,0.,0.];}else{w=w.map(|x|x/total);}
+                    weights.push((j,w));
+                }
+            }
             let uv: Vec<Vec2> = r.read_tex_coords(0).map(|u| u.into_f32().map(|u| Vec2::new(u[0], 1.0 - u[1])).collect()).unwrap_or_default();
             let idx: Vec<u32> = r.read_indices().map(|i| i.into_u32().collect()).unwrap_or_else(|| (0..cnt).collect());
             let mi = used.len() as u16;
@@ -280,14 +384,23 @@ fn imp_gltf(doc: gltf::Document, bufs: Vec<gltf::buffer::Data>, imgs: Vec<gltf::
             }
         }
         if m.faces.is_empty() { continue; }
-        tidy(&mut m);
+        if weights.is_empty(){tidy(&mut m);}
         let mut o = Object::new(n.name().or(me.name()).unwrap_or("Mesh"), m);
         o.mats = used;
         o.smooth_angle = 45.0;
         o.set_mat(to_z() * w * to_z().inverse());
+        rig.bind(&n,&mut o,weights,&bufs)?;
+        if !rig.nodes.contains_key(&n.index()){rig.animate(&doc,&bufs,n.index(),&mut o)?;}
         out.push(o);
     }
     out.reverse();
+    let mut ids:Vec<_>=rig.nodes.keys().copied().collect();
+    ids.sort_unstable();
+    for i in ids{
+        let mut b=rig.nodes[&i].clone();
+        rig.animate(&doc,&bufs,i,&mut b)?;
+        out.push(b);
+    }
     Ok(out)
 }
 /// Join split vertices (UVs live on corners, so nothing is lost).
@@ -302,7 +415,7 @@ fn tidy(m: &mut Mesh) {
 fn obj(it: &[Item], k: f32, path: &Path) -> Res<()> {
     use std::fmt::Write;
     let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("model");
-    let (mut o, mut ml) = (format!("# RuForma Studio\nmtllib {stem}.mtl\n"), String::new());
+    let (mut o, mut ml) = (format!("# RuVoai\nmtllib {stem}.mtl\n"), String::new());
     let (mut bv, mut bt) = (1u32, 1u32);
     for (n, i) in it.iter().enumerate() {
         let _ = writeln!(o, "o {}", i.o.name.replace(' ', "_"));
@@ -527,7 +640,7 @@ impl Fb {
 fn fbx(it: &[Item], k: f32) -> Vec<u8> {
     let mut b = Fb(b"Kaydara FBX Binary  \0\x1a\0".to_vec());
     b.0.extend(7400u32.to_le_bytes());
-    b.node("FBXHeaderExtension", &[], |b| { b.leaf("FBXHeaderVersion", &[P::I(1003)]); b.leaf("FBXVersion", &[P::I(7400)]); b.leaf("Creator", &[P::S("RuForma Studio")]); }, true);
+    b.node("FBXHeaderExtension", &[], |b| { b.leaf("FBXHeaderVersion", &[P::I(1003)]); b.leaf("FBXVersion", &[P::I(7400)]); b.leaf("Creator", &[P::S("RuVoai")]); }, true);
     b.node("GlobalSettings", &[], |b| { b.leaf("Version", &[P::I(1000)]); b.p70(|b| {
         for (n, v) in [("UpAxis", 1), ("UpAxisSign", 1), ("FrontAxis", 2), ("FrontAxisSign", 1), ("CoordAxis", 0), ("CoordAxisSign", 1)] { b.int(n, v); }
         b.leaf("P", &[P::S("UnitScaleFactor"), P::S("double"), P::S("Number"), P::S(""), P::D(100.0)]);
@@ -607,7 +720,7 @@ fn emitter(l: &crate::vfx::Layer, k: f32) -> rbx_dom_weak::InstanceBuilder {
         .with_property("ShapeStyle", Enum::from_u32((l.source == Source::Ring) as u32))
         .with_property("Attributes", a)
 }
-fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> (rbx_dom_weak::WeakDom, RbxCount) {
+fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> Res<(rbx_dom_weak::WeakDom, RbxCount)> {
     use rbx_dom_weak::{types::*, InstanceBuilder as B, WeakDom};
     let mut cnt = RbxCount { parts: 0, reduced: 0 };
     let k = op.scale;
@@ -621,7 +734,30 @@ fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> (rbx_
             .with_property("Color", Color3uint8::new(c[0], c[1], c[2])).with_property("Transparency", 1.0 - m.color[3])
             .with_property("Material", Enum::from_u32(mat)).with_property("TopSurface", Enum::from_u32(0)).with_property("BottomSurface", Enum::from_u32(0))
     };
-    let mut model = B::new("Model").with_name("RuForma Studio Model");
+    let model = B::new("Model").with_name("RuVoai Model");
+    // Slash-separated names become nested Models. World-space CFrames stay untouched.
+    #[derive(Default)]
+    struct Group {
+        children: Vec<B>,
+        sub: std::collections::BTreeMap<String, Group>,
+    }
+    impl Group {
+        fn add(&mut self, name: &str, object: B) {
+            let mut node = self;
+            let mut path = name.split('/').map(str::trim).filter(|s| !s.is_empty()).take(12).peekable();
+            while let Some(label) = path.next() {
+                if path.peek().is_none() { node.children.push(object.with_name(label)); return; }
+                node = node.sub.entry(label.to_owned()).or_default();
+            }
+            node.children.push(object);
+        }
+        fn finish(self, mut parent: B) -> B {
+            for child in self.children { parent.add_child(child); }
+            for (name, group) in self.sub { parent.add_child(group.finish(B::new("Model").with_name(name))); }
+            parent
+        }
+    }
+    let mut tree = Group::default();
     let conv = |q: Quat| glam::Mat3::from_quat(Quat::from_xyzw(q.x, q.z, -q.y, q.w));
     for o in fx {
         // An emitter fills the part it sits in, so each layer gets its own unseen one.
@@ -632,7 +768,7 @@ fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> (rbx_
             let hide = Material { color: [1.0, 1.0, 1.0, 0.0], ..Default::default() };
             g.add_child(part("Part", &l.name, up(o.pos * k), conv(o.quat()), Vec3::new(a.x, a.z, a.y).max(Vec3::splat(0.05)), &hide).with_property("CanCollide", false).with_property("CanQuery", false).with_property("CanTouch", false).with_property("CastShadow", false).with_child(emitter(l, s)));
         }
-        model.add_child(g);
+        tree.add(&o.name, g);
     }
     for o in lamps {
         let l = o.lamp.unwrap();
@@ -642,11 +778,24 @@ fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> (rbx_
         let mut b = B::new(if spot { "SpotLight" } else { "PointLight" }).with_property("Brightness", l.power).with_property("Range", (l.range * k).min(60.0)).with_property("Color", Color3::new(c[0], c[1], c[2])).with_property("Shadows", true);
         if spot { b = b.with_property("Angle", l.angle).with_property("Face", Enum::from_u32(4)); }
         let hide = Material { color: [1.0, 1.0, 1.0, 0.0], ..Default::default() };
-        model.add_child(part("Part", &o.name, up(o.pos * k), conv(o.quat()), Vec3::splat(0.2), &hide).with_property("CanCollide", false).with_property("CanQuery", false).with_property("CanTouch", false).with_property("CastShadow", false).with_child(b));
+        tree.add(&o.name, part("Part", &o.name, up(o.pos * k), conv(o.quat()), Vec3::splat(0.2), &hide).with_property("CanCollide", false).with_property("CanQuery", false).with_property("CanTouch", false).with_property("CastShadow", false).with_child(b));
     }
+    let mut texture:Option<(u64,image::RgbaImage)>=None;
     for i in it {
         let o = i.o;
-        let mt = o.mats.first().cloned().unwrap_or_default();
+        let mut mt = o.mats.first().cloned().unwrap_or_default();
+        // Uniform maps can tint a single native part without splitting it.
+        if let Some(t)=mt.tex.clone().filter(|_|o.prim.is_some() && o.mats.len()==1) {
+            if texture.as_ref().map(|v|v.0)!=Some(t.id){
+                texture=Some((t.id,image::load_from_memory(&t.bytes).map_err(es)?.into_rgba8()));
+            }
+            let im=&texture.as_ref().unwrap().1;
+            let pixel=im.get_pixel(0,0).0;
+            if im.pixels().all(|p|p.0==pixel) {
+                for (c,x) in mt.color.iter_mut().zip(pixel){*c*=x as f32/255.;}
+                mt.tex=None;
+            }
+        }
         let (lo, hi) = i.m.bounds();
         let c = o.mat().transform_point3((lo + hi) * 0.5) * k;
         let d = (hi - lo) * o.scale.abs() * k;
@@ -655,12 +804,12 @@ fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> (rbx_
         let id: String = o.mesh_id.chars().filter(|c| c.is_ascii_digit()).collect();
         if !id.is_empty() {
             cnt.parts += 1;
-            model.add_child(part("MeshPart", &o.name, up(c), r, size, &mt).with_property("MeshId", ContentId::from(format!("rbxassetid://{id}"))).with_property("InitialSize", v3(size)));
+            tree.add(&o.name, part("MeshPart", &o.name, up(c), r, size, &mt).with_property("MeshId", ContentId::from(format!("rbxassetid://{id}"))).with_property("InitialSize", v3(size)));
             continue;
         }
         let plain = o.mods.iter().all(|m| !m.on) && o.scale.min_element() > 0.0;
         let round = |a: f32, b: f32| (a - b).abs() < 0.01 * a.max(b);
-        let native = match o.prim.filter(|_| plain) {
+        let native = match o.prim.filter(|_| plain && o.mats.len()<=1 && mt.tex.is_none()) {
             Some(Prim::Cube) => Some(part("Part", &o.name, up(c), r, size, &mt)),
             Some(Prim::UvSphere | Prim::IcoSphere) if round(d.x, d.y) && round(d.y, d.z) => Some(part("Part", &o.name, up(c), r, size, &mt).with_property("Shape", Enum::from_u32(0))),
             // Roblox cylinders lie along X.
@@ -669,7 +818,7 @@ fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> (rbx_
             Some(Prim::CornerWedge) => Some(part("CornerWedgePart", &o.name, up(c), r, size, &mt)),
             _ => None,
         };
-        if let Some(p) = native { cnt.parts += 1; model.add_child(p); continue; }
+        if let Some(p) = native { cnt.parts += 1; tree.add(&o.name, p); continue; }
         // Anything else: thin blocks for rectangles, wedge pairs for triangles.
         let mut m = i.m.clone();
         if m.tri_count() > op.max_tris { m = crate::modifiers::decimate(&m, op.max_tris as f32 / m.tri_count() as f32); cnt.reduced += 1; }
@@ -680,7 +829,25 @@ fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> (rbx_
         for f in &m.faces {
             let n = m.face_normal(f);
             if n == Vec3::ZERO { continue; }
-            let mt = o.mats.get(f.mat as usize).unwrap_or(&mt);
+            let mut baked=o.mats.get(f.mat as usize).or_else(||o.mats.last()).unwrap_or(&mt).clone();
+            // Roblox parts cannot carry arbitrary UVs. Sample each face in the
+            // same UV convention as the viewport, retaining the base tint.
+            if let Some(t)=baked.tex.take() {
+                if texture.as_ref().map(|v|v.0)!=Some(t.id) {
+                    let im=image::load_from_memory(&t.bytes).map_err(es)?;
+                    texture=Some((t.id,im.into_rgba8()));
+                }
+                if let Some((_,im))=&texture {
+                    let center=f.uv.iter().copied().sum::<Vec2>() / f.uv.len().max(1) as f32;
+                    let mut sum=glam::Vec4::ZERO;
+                    for uv in f.uv.iter().map(|v|center.lerp(*v,0.55)).chain(std::iter::once(center)){
+                        let q=|u:f32,n:u32|((u.rem_euclid(1.)*n as f32) as u32).min(n-1);
+                        sum+=glam::Vec4::from(im.get_pixel(q(uv.x,im.width()),q(1.-uv.y,im.height())).0.map(|x|x as f32));
+                    }
+                    baked.color=(glam::Vec4::from(baked.color)*sum/(255.*(f.uv.len()+1) as f32)).to_array();
+                }
+            }
+            let mt=&baked;
             let p: Vec<Vec3> = f.v.iter().map(|v| m.pos[*v as usize]).collect();
             if p.len() == 4 {
                 let (a, b) = (p[1] - p[0], p[3] - p[0]);
@@ -710,12 +877,12 @@ fn rbx(it: &[Item], fx: &[&Object], lamps: &[&Object], op: &ExportOpts) -> (rbx_
                 }
             }
         }
-        model.add_child(g);
+        tree.add(&o.name, g);
     }
     let mut dom = WeakDom::new(B::new("DataModel"));
     let r = dom.root_ref();
-    dom.insert(r, model);
-    (dom, cnt)
+    dom.insert(r, tree.finish(model));
+    Ok((dom, cnt))
 }
 
 fn imp_rbx(b: &[u8], xml: bool) -> Res<Vec<Object>> {
@@ -760,20 +927,54 @@ pub fn dummy() -> Res<Vec<Object>> {
     Ok(out)
 }
 
+/// Static Three.js BufferGeometry.toJSON data. Never evaluate imported JavaScript.
+pub(crate) fn buffer_geometry(bytes: &[u8], name: &str) -> Res<Vec<Object>> {
+    #[derive(serde::Deserialize)] struct Attribute<T> { array: Vec<T>, #[serde(rename="itemSize")] item_size: Option<usize> }
+    #[derive(serde::Deserialize)] struct Attributes { position: Attribute<f32>, uv: Option<Attribute<f32>> }
+    #[derive(serde::Deserialize)] struct Data { attributes: Attributes, index: Option<Attribute<u32>> }
+    #[derive(serde::Deserialize)] struct Geometry { data: Data }
+    let data = serde_json::from_slice::<Geometry>(bytes).map_err(|_| "Expected Three.js BufferGeometry JSON with position data")?.data;
+    let p = data.attributes.position;
+    let n = p.array.len()/3;
+    if p.item_size != Some(3) || p.array.len()%3 != 0 || !(3..=300000).contains(&n) || p.array.iter().any(|x| !x.is_finite() || x.abs()>1e6) { return Err("Invalid geometry positions".into()); }
+    let uv = data.attributes.uv;
+    if uv.as_ref().is_some_and(|a| a.item_size != Some(2) || a.array.len()!=2*n || a.array.iter().any(|v| !v.is_finite())) { return Err("Invalid texture coordinates".into()); }
+    let ids = data.index.map(|i|i.array).unwrap_or_else(|| (0..n as u32).collect());
+    if ids.is_empty() || ids.len()%3 != 0 || ids.len()>600000 || ids.iter().any(|&i| i as usize >= n) { return Err("Invalid triangle indices".into()); }
+    let mut m = Mesh::default();
+    m.pos = p.array.chunks_exact(3).map(|a|Vec3::new(a[0],-a[2],a[1])).collect();
+    for tri in ids.chunks_exact(3) {
+        if tri[0]==tri[1] || tri[0]==tri[2] || tri[1]==tri[2] { continue; }
+        m.face(tri);
+        if let Some(a) = &uv {
+            for (j,&id) in tri.iter().enumerate() { let i = id as usize * 2; m.faces.last_mut().unwrap().uv[j] = Vec2::new(a.array[i],a.array[i+1]); }
+        }
+    }
+    if m.faces.is_empty() { return Err("No usable triangles".into()); }
+    if uv.is_none() { crate::ops::uv_box(&mut m,None,0.5); }
+    Ok(vec![Object::new(name,m)])
+}
+
 pub fn import(path: &Path) -> Res<Vec<Object>> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Mesh").to_string();
     let read = || std::fs::read(path).map_err(es);
     let out = match ext.as_str() {
-        "glb" | "gltf" => { let (d, b, i) = gltf::import(path).map_err(|e| match e { gltf::Error::Validation(v) => format!("glTF uses something RuForma Studio can't read ({})", v.first().map(|x| x.1.to_string()).unwrap_or_default()), e => e.to_string() })?; imp_gltf(d, b, i)? }
+        "json" => {
+            if path.metadata().map_err(es)?.len() > 16*1024*1024 { return Err("Use GLB for geometry larger than 16 MB".into()); }
+            buffer_geometry(&read()?, &name)?
+        }
+        "glb" | "gltf" => { let (d, b, i) = gltf::import(path).map_err(|e| match e { gltf::Error::Validation(v) => format!("glTF uses something RuVoai can't read ({})", v.first().map(|x| x.1.to_string()).unwrap_or_default()), e => e.to_string() })?; imp_gltf(d, b, i)? }
         "fbx" => imp_fbx(path)?,
         "obj" => imp_obj(path)?,
         "stl" => imp_stl(&read()?, &name)?,
         "rbxm" | "rbxl" => imp_rbx(&read()?, false)?,
         "rbxmx" | "rbxlx" => imp_rbx(&read()?, true)?,
-        "real" => { let mut s = Scene::load(path)?; let map: HashMap<u64, u64> = s.objects.iter().map(|o| (o.id, new_id())).collect(); for o in &mut s.objects { o.id = map[&o.id]; for m in &mut o.mods { if let crate::modifiers::Mod::Boolean { target, .. } = &mut m.m { *target = target.and_then(|t| map.get(&t).copied()); } } } s.objects }
+        "real" => { let mut s = Scene::load(path)?; let map: HashMap<u64, u64> = s.objects.iter().map(|o| (o.id, new_id())).collect(); for o in &mut s.objects { o.id = map[&o.id]; o.attach=o.attach.and_then(|i|map.get(&i).copied());
+            if let Some(k)=&mut o.skin {for b in &mut Arc::make_mut(k).bones{b.id=*map.get(&b.id).ok_or("Missing bone")?;}}
+            for m in &mut o.mods { if let crate::modifiers::Mod::Boolean { target, .. } = &mut m.m { *target = target.and_then(|t| map.get(&t).copied()); } } } s.objects }
         "zip" => return Err("Unzip the download first, then import the .glb, .gltf or .fbx inside".into()),
-        e => return Err(format!("RuForma Studio can't open .{e} files")),
+        e => return Err(format!("RuVoai can't open .{e} files")),
     };
     if out.is_empty() { return Err("No models found in that file".into()); }
     if out.iter().any(|o| !o.pos.is_finite() || o.mesh.pos.iter().any(|p| !p.is_finite())) { return Err("The file has invalid coordinates".into()); }
@@ -784,6 +985,54 @@ pub fn import(path: &Path) -> Res<Vec<Object>> {
 mod t {
     use super::*;
     use crate::modifiers::*;
+    #[test]
+    fn studio_geometry() {
+        let bytes=br#"{"data":{"attributes":{"position":{"itemSize":3,"array":[0,0,0,1,0,0,0,1,0]},"uv":{"itemSize":2,"array":[0,0,1,0,0,1]}},"index":{"array":[0,1,2]}}}"#;
+        let obj=buffer_geometry(bytes,"Tri").unwrap();
+        assert_eq!(obj[0].mesh.pos[2],Vec3::Z);
+        assert_eq!(obj[0].mesh.faces[0].uv[2],Vec2::Y);
+        let bad=String::from_utf8_lossy(bytes).replace("[0,1,2]","[0,1,3]");
+        assert!(buffer_geometry(bad.as_bytes(),"Tri").is_err());
+    }
+    #[test]
+    fn studio_rbxm_texture(){
+        let mut s=scene(); s.objects.truncate(1);
+        let mut png=std::io::Cursor::new(vec![]);
+        image::RgbaImage::from_pixel(2,2,image::Rgba([190,20,25,255])).write_to(&mut png,image::ImageFormat::Png).unwrap();
+        s.objects[0].mats=vec![Material{color:[1.;4],tex:Some(Arc::new(Tex{name:"Scales".into(),bytes:png.into_inner(),id:new_id()})),..Default::default()}];
+        s.objects[0].prim=None; // Exercise the custom surface path.
+        let path=std::env::temp_dir().join(format!("tint-{}.rbxm",std::process::id()));
+        export(&s,&path,Fmt::Rbxm,&Default::default()).unwrap();
+        let parts=import(&path).unwrap();
+        assert!(!parts.is_empty());
+        for o in parts {let c=o.mats[0].color; assert!(c[0]>0.70 && c[1]<0.12 && c[2]<0.13,"{c:?}");}
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn studio_groups_and_budget() {
+        let mut s=scene();
+        s.objects.truncate(1);
+        s.objects[0].name="Car/Body/Left".into();
+        let mut second=s.objects[0].clone();
+        second.id=new_id();
+        second.name="Car/Body/Right".into();
+        second.pos.x+=6.;
+        s.objects.push(second);
+        let mut it=items(&s,&Default::default());
+        assert!(fit_roblox(&mut it,23).is_err());
+        assert_eq!(fit_roblox(&mut it,24).unwrap(),0);
+        for f in [Fmt::Rbxm,Fmt::Rbxmx] {
+            let p=std::env::temp_dir().join(format!("ruforma-pair-{}.{}",std::process::id(),f.ext()));
+            export(&s,&p,f,&Default::default()).unwrap();
+            let bytes=std::fs::read(&p).unwrap();
+            let dom=if f==Fmt::Rbxm {rbx_binary::from_reader(&bytes[..]).unwrap()}else{rbx_xml::from_reader_default(&bytes[..]).unwrap()};
+            assert!(dom.descendants().any(|i|i.name=="Body" && i.children().len()==2));
+            let r=import(&p).unwrap();
+            assert_eq!(r.len(),2);
+            assert!((r[0].pos.distance(r[1].pos)-6.).abs()<0.001);
+            std::fs::remove_file(p).unwrap();
+        }
+    }
     fn scene() -> Scene {
         let mut s = Scene::default();
         for (i, p) in [Prim::Cube, Prim::UvSphere, Prim::Cylinder, Prim::Wedge, Prim::CornerWedge, Prim::Torus, Prim::Gear].into_iter().enumerate() {
@@ -847,7 +1096,7 @@ mod t {
         // A torus has no native part: its wedges must sit on the surface.
         let mut s = Scene::default();
         s.objects.push(Object::new("T", build(Prim::Torus, &Prim::Torus.defaults())));
-        let (dom, c) = rbx(&items(&s, &ExportOpts { max_tris: 100000, ..Default::default() }), &[], &[], &ExportOpts { max_tris: 100000, ..Default::default() });
+        let (dom, c) = rbx(&items(&s, &ExportOpts { max_tris: 100000, ..Default::default() }), &[], &[], &ExportOpts { max_tris: 100000, ..Default::default() }).unwrap();
         let mut b = vec![];
         rbx_binary::to_writer(&mut b, &dom, dom.root().children()).unwrap();
         let r = imp_rbx(&b, false).unwrap();
@@ -908,4 +1157,43 @@ mod t {
         for e in ["glb", "fbx", "obj", "stl", "rbxm", "rbxmx", "real", "zip", "xyz"] { let p = d.join(format!("x.{e}")); std::fs::write(&p, b"garbage").unwrap(); assert!(import(&p).is_err(), "{e}"); }
         std::fs::remove_dir_all(&d).unwrap();
     }
+}
+
+pub fn imo_glb(sc:&Scene)->Res<Vec<u8>>{
+    let list=items(sc,&ExportOpts::default());
+    if list.is_empty(){return Err("No visible geometry to send".into());}
+    let lamps:Vec<_>=sc.objects.iter().filter(|o|o.visible&&o.lamp.is_some()).collect();
+    glb(sc,&list,&lamps,1.,true)
+}
+
+#[test]
+fn studio_imo_large_mesh_preserves_triangles_and_material() {
+    let mut scene = Scene::default();
+    let mesh = build(Prim::UvSphere, &PrimOpts { seg: 128, rings: 96, ..Prim::UvSphere.defaults() });
+    let total = mesh.tri_count();
+    assert!(total > 20_000);
+    let mut o = Object::new("Paint", mesh);
+    o.mats[0].color = [1., 0., 0., 1.];
+    o.pos = Vec3::new(3., 4., 5.);
+    scene.objects.push(o);
+    let bytes = imo_glb(&scene).unwrap();
+    let (doc, _, _) = gltf::import_slice(&bytes).unwrap();
+    let root = doc.scenes().next().unwrap().nodes().next().unwrap();
+    assert_eq!(root.transform().decomposed().0, [3., 5., -4.]);
+    assert!(root.children().count() > 0);
+    let mut sent = 0;
+    for mesh in doc.meshes() {
+        for p in mesh.primitives() {
+            let n = p.indices().unwrap().count() / 3;
+            assert!(n > 0 && n <= 20_000);
+            assert_eq!(p.material().pbr_metallic_roughness().base_color_factor(), [1., 0., 0., 1.]);
+            sent += n;
+        }
+    }
+    assert_eq!(sent, total);
+}
+
+pub(crate) fn template_parts(bytes:&[u8])->Res<Vec<Object>>{
+    let (doc,buffers,images)=gltf::import_slice(bytes).map_err(es)?;
+    imp_gltf(doc,buffers,images)
 }

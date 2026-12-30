@@ -274,6 +274,12 @@ pub fn check(ed: &Editor, secs: f32) -> Value {
             if gap(&pieces[a], &pieces[b], near) <= near { u.union(a as u32, b as u32); }
         }
     }
+    // An unfinished pair scan cannot determine connectivity. Do not report
+    // unvisited pieces as detached or claim that the model passed.
+    if partly {
+        return json!({"complete":false,"summary":"Partial check. Connectivity is unverified. Use check_model before editing parts.",
+          "floating":[],"problems":wrong,"triangles":tris,"objects":list.len(),"size":r(size.1-size.0)});
+    }
     let ground = u.find(n as u32);
     let mut groups: std::collections::BTreeMap<u32, Vec<usize>> = Default::default();
     for i in 0..n { groups.entry(u.find(i as u32)).or_default().push(i); }
@@ -297,20 +303,15 @@ pub fn check(ed: &Editor, secs: f32) -> Value {
     }
     let clean = count == 0 && wrong.is_empty();
     json!({
-        "summary": if clean { format!("Clean: all {n} pieces are connected, with no holes.") } else { format!("{count} floating group{} and {} mesh problem{}. Fix them and check again.", if count == 1 { "" } else { "s" }, wrong.len(), if wrong.len() == 1 { "" } else { "s" }) },
+        "complete":true, "summary": if clean { format!("Clean: all {n} pieces are connected, with no holes.") } else { format!("{count} floating group{} and {} mesh problem{}. Fix them and check again.", if count == 1 { "" } else { "s" }, wrong.len(), if wrong.len() == 1 { "" } else { "s" }) },
         "floating": float, "problems": wrong, "triangles": tris, "objects": list.len(), "size": r(size.1 - size.0),
-        "note": if partly { "The scene is very big, so not every pair of parts was compared." } else if !held { "Nothing reaches the floor at z = 0, so parts were compared with the biggest group." } else { "Things meant to fly, such as birds or planets, are fine to leave floating." },
+        "note": if !held { "Nothing reaches the floor at z = 0, so parts were compared with the biggest group." } else { "Things meant to fly, such as birds or planets, are fine to leave floating." },
     })
 }
 
 // ---------------------------------------------------------------- Looking
 
-pub const VIEWS: [(&str, f32, f32); 16] = [
-    ("front", -1.5708, 0.12), ("front-right", -1.0472, 0.12), ("right", 0.0, 0.12), ("back-right", 1.0472, 0.12),
-    ("back", 1.5708, 0.12), ("back-left", 2.0944, 0.12), ("left", 3.1416, 0.12), ("front-left", 4.1888, 0.12),
-    ("front-high", -1.5708, 0.82), ("right-high", 0.0, 0.82), ("back-high", 1.5708, 0.82), ("left-high", 3.1416, 0.82),
-    ("top", -1.5708, 1.5607), ("low", -1.1, 0.02), ("corner", -0.9, 0.5), ("back corner", 2.2, 0.5),
-];
+pub const VIEWS: [(&str, f32, f32); 8] = [("front", -std::f32::consts::FRAC_PI_2, 0.12), ("right", 0.0, 0.12), ("back", std::f32::consts::FRAC_PI_2, 0.12), ("left", std::f32::consts::PI, 0.12), ("corner", -0.9, 0.5), ("back corner", 2.2, 0.5), ("top", -std::f32::consts::FRAC_PI_2, 1.5607), ("low", -1.1, 0.02)];
 /// Something else to draw with, so the user's own view and playhead stay put.
 pub fn double(ed: &Editor, time: Option<f32>) -> Editor {
     let mut e = Editor::new(ed.scene.resting());
@@ -495,6 +496,16 @@ mod t {
         for bad in ["loop {}", "let a = []; loop { a.push(a); }", "import \"x\" as y;", "eval(\"1\")", "step(1)", "step(#{ a: 1.0 / 0.0 })", "fn f() { f() } f()", "let s = \"a\"; loop { s += s; }"] { let t = std::time::Instant::now(); assert!(script(bad, &json!({})).is_err(), "{bad}"); assert!(t.elapsed().as_secs() < 8, "{bad}"); }
     }
     fn cube(n: &str, at: Vec3, size: Vec3) -> Object { let mut o = Object::new(n, crate::prims::build(crate::prims::Prim::Cube, &crate::prims::Prim::Cube.defaults())); let (a, b) = o.mesh.bounds(); o.scale = size / (b - a); o.pos = at; o }
+    #[test]
+    fn studio_partial_check(){
+        let mut scene=Scene::default();
+        scene.objects=vec![cube("Base",Vec3::Z*0.5,Vec3::ONE),cube("Top",Vec3::Z*1.5,Vec3::ONE)];
+        let e=Editor::new(scene);
+        let partial=check(&e,-1.);
+        assert_eq!(partial["complete"],false);
+        assert_eq!(partial["floating"],json!([]));
+        assert_eq!(check(&e,8.)["complete"],true);
+    }
     #[test]
     fn finds_what_floats() {
         let mut s = Scene::default();

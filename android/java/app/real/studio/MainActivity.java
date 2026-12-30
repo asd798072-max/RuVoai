@@ -1,9 +1,8 @@
 package app.real.studio;
 
-import android.app.Activity;
-import android.app.ActivityManager;
-import android.app.ApplicationExitInfo;
 import android.app.PendingIntent;
+
+import android.app.Activity;
 import android.content.*;
 import android.database.Cursor;
 import android.graphics.Insets;
@@ -25,77 +24,125 @@ public final class MainActivity extends Activity {
     private File projects, scratch;
     /** Finished file waiting for a place to go. */
     private String giving;
-    private long reportModifiedAt;
-    private boolean reportDialogShown;
 
     @Override protected void onCreate(Bundle b) {
         super.onCreate(b);
         if (b != null) giving = b.getString("giving");
         projects = new File(getFilesDir(), "projects");
         scratch = new File(getCacheDir(), "scratch");
-        File report = new File(new File(getFilesDir(), "settings"), "report.txt");
-        reportModifiedAt = report.exists() ? report.lastModified() : 0L;
-        collectPreviousExit(report);
+        Core.app=getApplicationContext();
         Core.init(getApplicationContext(), new File(getFilesDir(), "settings").getPath(), projects.getPath(), scratch.getPath());
-        Core.attach(getApplicationContext());
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();
-            lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30 ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             getWindow().setAttributes(lp);
         }
+        if (Build.VERSION.SDK_INT >= 30) new Thread(this::noteExit, "exit-report").start();
         screen = new Screen();
         setContentView(screen);
         screen.requestFocus();
+        screen.post(this::immerse);
     }
-    /**
-     * Android keeps a tombstone/exit record when the process dies outside Rust's panic hook
-     * (for example a native SIGSEGV). Collect it on the next launch so repeated hard crashes
-     * leave something useful in RuVoai's report instead of appearing completely silent.
-     */
-    private void collectPreviousExit(File report) {
-        if (Build.VERSION.SDK_INT < 30) return;
-        try {
-            ActivityManager manager = (ActivityManager) getSystemService(ACTIVITY_SERVICE);
-            if (manager == null) return;
-            for (ApplicationExitInfo info : manager.getHistoricalProcessExitReasons(getPackageName(), 0, 6)) {
-                if (info.getTimestamp() <= reportModifiedAt) continue;
-                StringBuilder details = new StringBuilder();
-                details.append("Previous process exit: ")
-                    .append(info.getDescription()).append("\n")
-                    .append("Process name: ").append(info.getProcessName()).append("\n")
-                    .append("Process ID: ").append(info.getPid()).append("\n")
-                    .append("Reason code: ").append(info.getReason()).append("\n")
-                    .append("Status: ").append(info.getStatus()).append("\n")
-                    .append("Timestamp: ").append(info.getTimestamp()).append("\n");
-                try (InputStream trace = info.getTraceInputStream()) {
-                    if (trace != null) {
-                        ByteArrayOutputStream out = new ByteArrayOutputStream();
-                        byte[] buffer = new byte[4096];
-                        int n;
-                        while ((n = trace.read(buffer)) > 0 && out.size() < 48000) out.write(buffer, 0, n);
-                        if (out.size() > 0) details.append("\nSystem trace:\n").append(out.toString("UTF-8"));
-                    }
-                } catch (Exception traceError) {
-                    android.util.Log.e("RuVoai", "Could not read Android process exit trace for " + info.getProcessName(), traceError);
-                    details.append("\nSystem trace read failed: ").append(traceError).append("\n");
-                }
-                report.getParentFile().mkdirs();
-                try (FileOutputStream out = new FileOutputStream(report, true)) {
-                    out.write(("\n\n" + details + "\n").getBytes("UTF-8"));
-                    out.flush();
-                }
+    // Save only OS diagnostics, locally, for the user's Copy problem report button.
+    @android.annotation.TargetApi(30)
+    // Read only bounded, non-content diagnostics from the Android tombstone.
+    // Never copy raw logs, memory dumps, file paths or abort strings to the report.
+    private static final class Proto {
+        final byte[] data;
+        int p, end, field, start, stop;
+        long value;
+        Proto(byte[] b,int a,int z) { data=b; p=a; end=z; }
+        long number() throws IOException {
+            long v=0;
+            for(int i=0;i<64 && p<end;i+=7) {
+                int x=data[p++]&255;
+                v|=(long)(x&127)<<i;
+                if(x<128) return v;
             }
-        } catch (Exception error) {
-            android.util.Log.e("RuVoai", "Could not collect previous Android process exits", error);
-            try (FileOutputStream out = new FileOutputStream(report, true)) {
-                out.write(("\nAndroid exit diagnostics collection failed: " + error + "\n").getBytes("UTF-8"));
-            } catch (Exception writeError) {
-                android.util.Log.e("RuVoai", "Could not persist Android exit diagnostic failure", writeError);
-            }
+            throw new IOException();
         }
+        boolean next() throws IOException {
+            if(p>=end) return false;
+            int tag=(int)number(); field=tag>>>3;
+            int type=tag&7;
+            value=0;
+            if(type==0) value=number();
+            long len=type==2?number():type==1?8:type==5?4:type==0?0:-1;
+            if(len<0 || len>end-p) throw new IOException();
+            start=p; p+=(int)len; stop=p;
+            return true;
+        }
+        Proto sub(){return new Proto(data,start,stop);}
+        String str(){return new String(data,start,Math.min(512,stop-start),java.nio.charset.StandardCharsets.UTF_8);}
     }
-
+    private static String nativeInfo(android.app.ApplicationExitInfo e) {
+        StringBuilder result=new StringBuilder();
+        try(InputStream in=e.getTraceInputStream()){
+            if(in==null) return "";
+            byte[] data=new byte[2*1024*1024];
+            int n=0,k;
+            while(n<data.length && (k=in.read(data,n,data.length-n))>0) n+=k;
+            Proto t=new Proto(data,0,n);
+            long tid=-1;
+            while(t.next()){
+                if(t.field==6) tid=t.value;
+                if(t.field==14){
+                    String msg=t.str().toLowerCase(java.util.Locale.ROOT);
+                    for(String s:new String[]{"stack overflow","stack corruption","out of memory","allocation","scudo","fortify","jni","panic","assertion","mutex","fdsan","terminate"}) {
+                        if(msg.contains(s)){result.append("Abort category: ").append(s).append("\n");break;}
+                    }
+                }
+                if(t.field!=16) continue;
+                Proto entry=t.sub(), thread=null;
+                long id=-2;
+                while(entry.next()){if(entry.field==1) id=entry.value; if(entry.field==2) thread=entry.sub();}
+                if(id!=tid || thread==null) continue;
+                int frames=0;
+                while(thread.next()){
+                    if(thread.field==2){
+                        String name=thread.str();
+                        result.append("Native thread: ").append(name.matches("GLThread.*|model-worker|python|main|RenderThread")?name:"other").append("\n");
+                    }
+                    if(thread.field!=4 || frames++>=16) continue;
+                    Proto f=thread.sub(); long pc=0; String so="unknown";
+                    while(f.next()){
+                        if(f.field==1) pc=f.value;
+                        if(f.field==6){
+                            String base=new File(f.str()).getName();
+                            if(base.matches("[a-zA-Z0-9_.+-]+[.]so")) so=base;
+                        }
+                    }
+                    result.append(so).append("+").append(Long.toHexString(pc)).append(" ");
+                }
+                break;
+            }
+        }catch(Exception unavailable){ /* traces expire independently of exit records */ }
+        return result.length()==0?"":result.toString()+"\n";
+    }
+    private void noteExit() {
+        try {
+            java.util.List<android.app.ApplicationExitInfo> history =
+                getSystemService(android.app.ActivityManager.class).getHistoricalProcessExitReasons(getPackageName(), 0, 3);
+            File dir = new File(getFilesDir(), "settings");
+            dir.mkdirs();
+            try (java.io.FileWriter out = new java.io.FileWriter(new File(dir, "last-exit.txt"))) {
+                for (android.app.ApplicationExitInfo e : history) {
+                    String why;
+                    switch (e.getReason()) {
+                        case android.app.ApplicationExitInfo.REASON_LOW_MEMORY: why = "low memory"; break;
+                        case android.app.ApplicationExitInfo.REASON_ANR: why = "not responding"; break;
+                        case android.app.ApplicationExitInfo.REASON_CRASH_NATIVE: why = "native crash"; break;
+                        case android.app.ApplicationExitInfo.REASON_CRASH: why = "Java crash"; break;
+                        default: why = "reason " + e.getReason();
+                    }
+                    // Exit summary
+                    out.write("[" + e.getTimestamp()/1000 + "] Android " + (e.getProcessName().endsWith(":python") ? "Python worker " : "editor ") + why + ", status " + e.getStatus() + ", RSS " + e.getRss() + " KB\n");
+                    if (Build.VERSION.SDK_INT>=31 && e.getReason()==android.app.ApplicationExitInfo.REASON_CRASH_NATIVE) out.write(nativeInfo(e));
+                }
+            }
+        } catch (Exception unavailable) { android.util.Log.w("RuForma", "Exit history unavailable", unavailable); }
+    }
     /** Hides the status and navigation bars. A swipe from the edge shows them for a moment. */
     private void immerse() {
         if (Build.VERSION.SDK_INT >= 30) {
@@ -105,20 +152,24 @@ public final class MainActivity extends Activity {
     }
     @Override public void onWindowFocusChanged(boolean has) { super.onWindowFocusChanged(has); if (has) immerse(); }
     @Override protected void onSaveInstanceState(Bundle b) { super.onSaveInstanceState(b); b.putString("giving", giving); }
-    /** An AI may go on building once RuVoai is off the screen. Set by the drawing thread. */
+    /** An AI may go on building once RuForma Studio is off the screen. Set by the drawing thread. */
     private volatile boolean stay;
     private boolean away;
     private final Handler hands = new Handler(Looper.getMainLooper());
     private final Runnable work = this::work;
     @Override protected void onPause() {
-        screen.queueEvent(Core::pause);
+        // Do not block the Activity on a large project save while the GL thread pauses.
         screen.onPause();
+        screen.queueEvent(Core::pause);
         away = stay;
-        if (away) { startForegroundService(new Intent(this, Stay.class)); hands.postDelayed(work, 250); }
+        if (away) {
+            try { startForegroundService(new Intent(this, Stay.class)); hands.postDelayed(work, 250); }
+            catch (IllegalStateException | SecurityException denied) { away = false; say("Background work paused by Android."); }
+        }
         super.onPause();
     }
-    @Override protected void onResume() { super.onResume(); rest(); screen.onResume(); }
-    @Override protected void onDestroy() { rest(); super.onDestroy(); }
+    @Override protected void onResume() { super.onResume(); rest(); screen.onResume(); screen.post(this::immerse); }
+    @Override protected void onDestroy() { if (pairing != null) pairing.dismiss(); rest(); super.onDestroy(); }
     /** The drawing thread still takes jobs while there is nothing to draw on. */
     private void work() { if (away) screen.queueEvent(() -> { final boolean on = Core.work(); hands.post(() -> { if (!away) return; if (on) hands.postDelayed(work, 250); else rest(); }); }); }
     private void rest() { away = false; hands.removeCallbacks(work); stopService(new Intent(this, Stay.class)); }
@@ -139,33 +190,96 @@ public final class MainActivity extends Activity {
                     giving = v;
                     startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, new File(v).getName()), GIVE);
                     break;
-                case "copy": ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("RuVoai", v)); break;
+                case "pastePair": pastePairCode(); break;
+                case "pairCode": showPairCode(); break;
+                case "copy": ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE)).setPrimaryClip(ClipData.newPlainText("RuForma Studio", v)); break;
                 case "update": downloadUpdate(v); break;
                 case "url": startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(v))); break;
+                case "renderError": say("Drawing stopped after repeated errors. Tap to retry."); break;
                 case "home": moveTaskToBack(true); break;
             }
         } catch (ActivityNotFoundException e) { say("This phone has no app for that"); }
     }
+    // Own the input connection for the whole edit, independently of the GL surface.
+    private android.app.AlertDialog pairing;
+    // Read the clipboard only after the user taps Paste. Sending is a separate action.
+    private void pastePairCode() {
+        try {
+            ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+            ClipData clip = manager.getPrimaryClip();
+            CharSequence value = clip != null && clip.getItemCount() > 0 ? clip.getItemAt(0).getText() : null;
+            String code = value == null ? "" : value.toString().trim();
+            if (!code.matches("[0-9a-fA-F]{32}")) {
+                say("Copy a code from Imno Studio first.");
+                return;
+            }
+            screen.send(() -> Core.pairCode(code));
+            if (pairing != null) pairing.dismiss();
+            say("Code loaded. Choose Send to Imno.");
+        } catch (SecurityException e) { say("Clipboard unavailable. Enter the code manually."); }
+    }
+    private void showPairCode() {
+        if (isFinishing() || isDestroyed() || pairing != null) return;
+        android.widget.EditText field = new android.widget.EditText(this);
+        field.setHint("32-character pair code");
+        field.setSingleLine(true);
+        field.setSaveEnabled(false);
+        if (Build.VERSION.SDK_INT >= 26) field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+        field.setInputType(InputType.TYPE_CLASS_TEXT
+                | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        field.setImeOptions(EditorInfo.IME_ACTION_DONE | EditorInfo.IME_FLAG_NO_EXTRACT_UI
+                | EditorInfo.IME_FLAG_NO_FULLSCREEN | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        android.app.AlertDialog dialog = new android.app.AlertDialog.Builder(this)
+                .setTitle("Pair with Imno Studio").setView(field)
+                .setNegativeButton("Cancel", null).setNeutralButton("Paste", null)
+                .setPositiveButton("Use code", null).create();
+        pairing = dialog;
+        dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
+                | WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        dialog.setOnDismissListener(d -> { field.setText(""); pairing = null; });
+        dialog.show();
+        dialog.getButton(DialogInterface.BUTTON_NEUTRAL).setOnClickListener(v -> pastePairCode());
+        dialog.getButton(DialogInterface.BUTTON_POSITIVE).setOnClickListener(v -> {
+            String code = field.getText().toString().trim();
+            if (!code.matches("[0-9a-fA-F]{32}")) {
+                field.setError("Enter all 32 characters (0–9 and A–F).");
+                return;
+            }
+            screen.send(() -> Core.pairCode(code));
+            dialog.dismiss();
+            say("Code loaded. Choose Send to Imno.");
+        });
+        field.setOnEditorActionListener((v, action, event) -> {
+            if (action != EditorInfo.IME_ACTION_DONE) return false;
+            dialog.getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+            return true;
+        });
+    }
+
     private boolean updating;
-    private void downloadUpdate(String url) {
+    private void downloadUpdate(String requested) {
+        // Both APKs share the editor. Never install the old Real package over the standalone edition.
+        final String url = "app.ruforma.studio".equals(getPackageName()) && requested.endsWith("/RuForma-Studio.apk")
+                ? requested.substring(0, requested.lastIndexOf('/') + 1) + "RuForma-Studio-Standalone.apk"
+                : requested;
         if (updating) return;
         Uri source = Uri.parse(url);
         if (!"https".equals(source.getScheme()) || !"github.com".equals(source.getHost()) ||
-            source.getPath() == null || !source.getPath().startsWith("/asd798072-max/RuVoai/releases/download/") || !source.getPath().endsWith(".apk")) {
+            source.getPath() == null || !source.getPath().startsWith("/imnotnathan99-dev/RuForma-Studio/releases/download/") || !source.getPath().endsWith(".apk")) {
             say("Invalid update address"); return;
         }
         if (!getPackageManager().canRequestPackageInstalls()) {
             new android.app.AlertDialog.Builder(this).setTitle("Allow updates")
-                .setMessage("Android requires permission to install updates from RuVoai. Enable it, then tap Download update again.")
+                .setMessage("Android requires permission to install updates from RuForma. Enable it, then tap Download update again.")
                 .setPositiveButton("Settings", (d,w) -> startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName()))))
                 .setNegativeButton("Cancel", null).show(); return;
         }
         updating = true;
         android.app.ProgressDialog progress = new android.app.ProgressDialog(this);
-        progress.setTitle("Downloading RuVoai update"); progress.setMessage("Please keep the app open.");
+        progress.setTitle("Downloading RuForma update"); progress.setMessage("Please keep the app open.");
         progress.setProgressStyle(android.app.ProgressDialog.STYLE_HORIZONTAL); progress.setMax(100); progress.setIndeterminate(true); progress.setCancelable(false); progress.show();
         new Thread(() -> {
-            File apk = new File(getCacheDir(), "ruvoai-update.apk");
+            File apk = new File(getCacheDir(), "ruforma-update.apk");
             int sessionId = -1;
             android.content.pm.PackageInstaller installer = getPackageManager().getPackageInstaller();
             try {
@@ -216,7 +330,17 @@ public final class MainActivity extends Activity {
                     if (give == null || d.getData() == null) return;
                     try (InputStream in = new FileInputStream(give); OutputStream out = getContentResolver().openOutputStream(d.getData(), "wt")) { copy(in, out); }
                     new File(give).delete();
-                    say("Saved");
+                    runOnUiThread(()->{
+                        if(isFinishing() || isDestroyed()) return;
+                        new android.app.AlertDialog.Builder(this,android.R.style.Theme_Material_Dialog_Alert)
+                            .setTitle("Download saved")
+                            .setMessage("Join our Discord to share your work and get help with RuForma Studio.")
+                            .setNegativeButton("Close",null)
+                            .setPositiveButton("Join Discord",(dialog,which)->{
+                                try {startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse("https://discord.gg/RjJZKQFVKd")));}
+                                catch(ActivityNotFoundException e){say("No browser available");}
+                            }).show();
+                    });
                 } else if (d.getClipData() != null) { for (int i = 0; i < d.getClipData().getItemCount(); i++) take(code, d.getClipData().getItemAt(i).getUri()); }
                 else if (d.getData() != null) take(code, d.getData());
             } catch (IOException | RuntimeException e) { say("Couldn't use that file"); }
@@ -263,6 +387,7 @@ public final class MainActivity extends Activity {
             if (Build.VERSION.SDK_INT >= 30) {
                 Insets a = i.getInsets(WindowInsets.Type.displayCutout() | WindowInsets.Type.ime());
                 l = a.left; t = a.top; r = a.right; b = a.bottom;
+                if (!i.isVisible(WindowInsets.Type.ime()) && i.isVisible(WindowInsets.Type.systemBars())) post(MainActivity.this::immerse);
                 size();
             }
             return i;
@@ -271,52 +396,17 @@ public final class MainActivity extends Activity {
         @Override public void onSurfaceChanged(GL10 gl, int a, int c) { post(() -> { w = a; h = c; size(); }); Core.resize(a, c, getResources().getDisplayMetrics().density, l, t, r, b); }
         @Override public void onDrawFrame(GL10 gl) {
             int f = Core.frame();
-            checkCrashReport();
             for (String q; (q = Core.ask()) != null; ) { final String s = q; main.post(() -> MainActivity.this.ask(s)); }
             if (((f & 2048) != 0) != stay) {
                 stay = !stay;
-                // Android shows that RuVoai is working in the background only if it may send notifications.
+                // Android shows that RuForma Studio is working in the background only if it may send notifications.
                 if (stay && Build.VERSION.SDK_INT >= 33) main.post(() -> { if (checkSelfPermission("android.permission.POST_NOTIFICATIONS") != android.content.pm.PackageManager.PERMISSION_GRANTED) requestPermissions(new String[] {"android.permission.POST_NOTIFICATIONS"}, 9); });
             }
             boolean want = (f & 1024) != 0;
             if (want != typing) { typing = want; main.post(() -> keyboard(want)); }
             int wait = f & 1023;
-            // Keep at most one scheduled frame. A stale delayed callback must
-            // not wake the GL thread after a newer immediate frame was requested.
-            main.removeCallbacks(tick);
-            if (wait == 0) requestRender(); else main.postDelayed(tick, wait);
+            if (wait == 0) requestRender(); else { main.removeCallbacks(tick); main.postDelayed(tick, wait); }
         }
-        /** Shows recoverable native panic reports without hiding technical details. */
-        private void checkCrashReport() {
-            if (reportDialogShown) return;
-            File report = new File(new File(getFilesDir(), "settings"), "report.txt");
-            if (!report.isFile() || report.lastModified() <= reportModifiedAt) return;
-            reportModifiedAt = report.lastModified();
-            String details;
-            try (FileInputStream in = new FileInputStream(report);
-                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buffer = new byte[4096]; int n;
-                while ((n = in.read(buffer)) > 0 && out.size() < 16000) out.write(buffer, 0, n);
-                details = out.toString("UTF-8");
-            } catch (Exception e) { details = "تعذر قراءة تقرير الخطأ: " + e; }
-            final String message = details;
-            reportDialogShown = true;
-            main.post(() -> {
-                if (isFinishing() || isDestroyed()) return;
-                new android.app.AlertDialog.Builder(MainActivity.this)
-                    .setTitle("توقف جزء من RuVoai")
-                    .setMessage(message)
-                    .setPositiveButton("نسخ الخطأ", (dialog, which) -> {
-                        android.content.ClipboardManager clipboard = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                        clipboard.setPrimaryClip(ClipData.newPlainText("RuVoai error report", message));
-                        Toast.makeText(MainActivity.this, "تم نسخ تقرير الخطأ", Toast.LENGTH_SHORT).show();
-                    })
-                    .setNegativeButton("إغلاق", (dialog, which) -> dialog.dismiss())
-                    .setOnCancelListener(dialog -> reportDialogShown = false)
-                    .show();
-            });
-        }
-
         private void keyboard(boolean on) {
             InputMethodManager m = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             if (on) { requestFocus(); m.restartInput(this); m.showSoftInput(this, 0); } else m.hideSoftInputFromWindow(getWindowToken(), 0);

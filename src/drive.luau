@@ -1,12 +1,12 @@
 --!nonstrict
--- %NAME%: a car made in RuForma Studio, ready to drive.
+-- %NAME%: a car made in RuVoai, ready to drive.
 -- 1. In Studio: Home > Import 3D, and pick the GLB file of this car.
 -- 2. Put this in a Script (not a LocalScript) inside the car's model in Workspace.
 -- 3. Press Play and sit in the driver's seat. W and S drive, A and D steer, let go to roll.
 -- Every number below can be changed.
 
 local Settings = {
-	Speed = %SPEED%, -- top speed, in RuForma Studio's units a second
+	Speed = %SPEED%, -- top speed, in RuVoai's units a second
 	Power = %POWER%, -- how hard it pulls, against gravity
 	Springs = %SPRINGS%, -- bounces a second: 1 is soft, 3 is a race car
 	Shocks = %SHOCKS%, -- 0 keeps bouncing, 1 stops at once
@@ -55,7 +55,7 @@ end
 local parts, main = {}, {}
 for _, p in model:GetDescendants() do
 	if p:IsA("BasePart") and string.sub(plain(p.Name), 1, 9) == "testtrack" then
-		p:Destroy() -- the track the car was filmed on in RuForma Studio
+		p:Destroy() -- the track the car was filmed on in RuVoai
 	elseif p:IsA("BasePart") then
 		table.insert(parts, p)
 		p.Anchored = true
@@ -64,7 +64,7 @@ for _, p in model:GetDescendants() do
 		end
 	end
 end
-for i, w in Wheels do assert(main[i], "The wheel \"" .. w.name .. "\" isn't in the model. Its name has to stay as it was in RuForma Studio") end
+for i, w in Wheels do assert(main[i], "The wheel \"" .. w.name .. "\" isn't in the model. Its name has to stay as it was in RuVoai") end
 
 local function radius(p): number
 	local s = { p.Size.X, p.Size.Y, p.Size.Z }
@@ -88,7 +88,7 @@ front /= math.max(nf, 1)
 rear /= math.max(nr, 1)
 local ahead = front - rear
 local base = CFrame.lookAt(middle, middle + Vector3.new(ahead.X, 0, ahead.Z))
-local unit = ahead.Magnitude / %BASE% -- studs in one unit of RuForma Studio
+local unit = ahead.Magnitude / %BASE% -- studs in one unit of RuVoai
 local size = SIZE * unit
 
 local function part(name: string, s: Vector3, at: CFrame): Part

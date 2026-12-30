@@ -133,7 +133,7 @@ impl Film {
             st.extend([stsc(chunks), full(b"stsz", &z), stco(chunks)]);
             let stbl = atom(b"stbl", &[&st.concat()]);
             let dinf = atom(b"dinf", &[&atom(b"dref", &[&be(&[0, 1]), &full(b"url ", &[1])])]);
-            let mdia = atom(b"mdia", &[&full(b"mdhd", &[0, 0, 0, rate, len, 0x55C4_0000]), &atom(b"hdlr", &[&[0; 8], kind, &[0; 12], b"RuForma Studio\0"]), &atom(b"minf", &[&head, &dinf, &stbl])]);
+            let mdia = atom(b"mdia", &[&full(b"mdhd", &[0, 0, 0, rate, len, 0x55C4_0000]), &atom(b"hdlr", &[&[0; 8], kind, &[0; 12], b"RuVoai\0"]), &atom(b"minf", &[&head, &dinf, &stbl])]);
             atom(b"trak", &[&full(b"tkhd", &k), &atom(b"edts", &[&full(b"elst", &[0, 1, ms, skip, 0x10000])]), &mdia])
         };
         let (w, h) = (self.w as u32, self.h as u32);
@@ -177,7 +177,7 @@ fn find<'a>(mut b: &'a [u8], n: &[u8; 4]) -> Vec<&'a [u8]> {
 fn dig<'a>(b: &'a [u8], p: &[&[u8; 4]]) -> Option<&'a [u8]> { let mut b = b; for n in p { b = find(b, n).into_iter().next()?; } Some(b) }
 /// Pictures of a video, evenly spaced in time, and seconds between them.
 pub struct Clip { pub frames: Vec<image::RgbImage>, pub every: f32 }
-pub const OTHER: &str = "This video uses a format RuForma Studio can't read here. Save it as H.264 MP4 and try again";
+pub const OTHER: &str = "This video uses a format RuVoai can't read here. Save it as H.264 MP4 and try again";
 /// Up to `most` pictures, no more than `fps` a second, no wider or taller than `side`.
 pub fn read(p: &Path, most: usize, fps: f32, side: u32) -> Result<Clip, String> {
     let bad = || "This video is damaged".to_string();
@@ -206,11 +206,11 @@ pub fn read(p: &Path, most: usize, fps: f32, side: u32) -> Result<Clip, String> 
     let mut order: Vec<i64> = time.clone(); order.sort();
     let wide = t(b"co64");
     let co = wide.or(t(b"stco")).ok_or_else(bad)?;
-    let chunks: Vec<usize> = (0..u(co, 4).ok_or_else(bad)?.min(n)).map_while(|i| if wide.is_some() { Some(u(co, 8 + i * 8)? << 32 | u(co, 12 + i * 8)?) } else { u(co, 8 + i * 4) }).collect();
+    let chunks: Vec<usize> = (0..u(co, 4).ok_or_else(bad)?.min(n)).map_while(|i| if wide.is_some() { usize::try_from(((u(co, 8 + i * 8)? as u64) << 32) | u(co, 12 + i * 8)? as u64).ok() } else { u(co, 8 + i * 4) }).collect();
     let sc = t(b"stsc").ok_or_else(bad)?;
     let runs: Vec<(usize, usize)> = (0..u(sc, 4).ok_or_else(bad)?.min(n)).map_while(|i| Some((u(sc, 8 + i * 12)?, u(sc, 12 + i * 12)?))).collect();
     let mut parts = Vec::with_capacity(n);
-    for (i, c) in chunks.iter().enumerate() { let mut o = *c; let k = runs.iter().rev().find(|r| r.0 <= i + 1).map_or(1, |r| r.1); for _ in 0..k { if parts.len() == n { break; } let z = if each > 0 { each } else { u(sz, 12 + parts.len() * 4).ok_or_else(bad)? }; parts.push((o, z)); o += z; } }
+    for (i, c) in chunks.iter().enumerate() { let mut o = *c; let k = runs.iter().rev().find(|r| r.0 <= i + 1).map_or(1, |r| r.1); for _ in 0..k { if parts.len() == n { break; } let z = if each > 0 { each } else { u(sz, 12 + parts.len() * 4).ok_or_else(bad)? }; parts.push((o, z)); o = o.checked_add(z).ok_or_else(bad)?; } }
     let secs = ((order[n - 1] - order[0]) as f64 / scale).max(0.04);
     let every = (secs / most.max(1) as f64).max(1.0 / fps as f64);
     let mut dec = Decoder::with_api_config(OpenH264API::from_source(), DecoderConfig::new().flush_after_decode(Flush::NoFlush)).map_err(|e| e.to_string())?;

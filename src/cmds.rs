@@ -6,12 +6,12 @@ use glam::Vec2;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum C {
-    New, Open, Save, SaveAs, Import, Export, Menu, Undo, Redo, Search, AddMenu, Fps, Sound, Music, Link, Keys, Vfx, Effect(u8), FxPlay, Anim, AddKey, Attach, Detach, Record, Sfx, AddRef, Refs, Lamp(bool), Base, Shadows, Lighting,
+    New, Open, Save, SaveAs, Import, Export, Menu, Undo, Redo, Search, AddMenu, Sound, Music, Link, Keys, Vfx, Effect(u8), FxPlay, Anim, AddKey, Attach, Detach, Record, Sfx, AddRef, Refs, Lamp(bool), Base, Shadows, Lighting,
     Add(Prim), Text, Dup, Delete, DelV, DelE, DelF, Dissolve, DissolveFlat, Join, SepLoose, Separate, Hide, Unhide, Apply, ApplyMods, OriginCenter, OriginCursor, CursorSel, CursorZero,
     Smooth, Flat, Sub, Union, Inter, AddMod(u8), Tab, Sculpt, ObjMode, SV, SE, SF, All, None, Invert, Grow, Shrink, Linked, Bounds, NonManifold, BoxSel,
-    Move, Rotate, Scale, Align(u8), Extrude, ExtrudeEach, Inset, Bevel, BevelV, Loop, Knife, Subdivide, Bridge, Fill, GridFill, FillHoles, Connect, MergeC, MergeF, MergeL, MergeAll, MergeD, Split, Tri, Quads, Poke, FlipN, RecalcN, Fatten, SmoothV, ToSphere, Random, Spin, Slice,
+    Move, Rotate, Scale, Extrude, ExtrudeEach, Inset, Bevel, BevelV, Loop, Knife, Subdivide, Bridge, Fill, GridFill, FillHoles, Connect, MergeC, MergeF, MergeL, MergeAll, MergeD, Split, Tri, Quads, Poke, FlipN, RecalcN, Fatten, SmoothV, ToSphere, Random, Spin, Slice,
     Remesh, UvSmart, UvBox, UvView, UvCyl, UvSphere, UvWin,
-    Front, Back, Right, Left, Top, Bottom, Ortho, FrameSel, FrameAll, Xray, Wire, Grid, Checker, ShadeW, ShadeS, ShadeM, Panel, Prop, Snap, Mirror(u8),
+    Front, Back, Right, Left, Top, Bottom, Ortho, FrameSel, FrameAll, Xray, Wire, Checker, ShadeW, ShadeS, ShadeM, Panel, Prop, Snap, Mirror(u8),
 }
 pub struct Cmd { pub c: C, pub name: String, pub icon: &'static str, pub menu: &'static str, pub key: Option<KeyboardShortcut>, pub modes: u8 }
 pub const OBJ: u8 = 1; pub const EDT: u8 = 2; pub const SCU: u8 = 4; pub const ANY: u8 = 7;
@@ -41,11 +41,9 @@ pub fn table() -> &'static [Cmd] {
         add(C::Text, "Text", ph::TEXT_T, "Add", ANY, None);
         add(C::Lamp(false), "Light", ph::LIGHTBULB, "Add", ANY, None);
         add(C::Lamp(true), "Spotlight", ph::FLASHLIGHT, "Add", ANY, None);
-        for (i, n) in crate::vfx::PRESETS.iter().enumerate() { add(C::Effect(i as u8), n, fx_icon(n), "Effects", ANY, None); }
         add(C::Move, "Move", ph::ARROWS_OUT_CARDINAL, "Object", OBJ, Some((n, K::G)));
         add(C::Rotate, "Rotate", ph::ARROW_CLOCKWISE, "Object", OBJ, Some((n, K::R)));
         add(C::Scale, "Scale", ph::RESIZE, "Object", OBJ, Some((n, K::S)));
-        for (i, axis) in ["X", "Y", "Z"].iter().enumerate() { add(C::Align(i as u8), &format!("Align to active {axis}"), ph::ALIGN_LEFT, "Object", OBJ, None); }
         add(C::Dup, "Duplicate", ph::COPY, "Object", OBJ, Some((s, K::D)));
         add(C::Delete, "Delete", ph::TRASH, "Object", OBJ, Some((n, K::X)));
         add(C::Attach, "Attach to last selected", ph::LINK_SIMPLE, "Object", OBJ, Some((c, K::P)));
@@ -119,8 +117,8 @@ pub fn table() -> &'static [Cmd] {
         add(C::Invert, "Invert", ph::SELECTION_INVERSE, "Select", ANY, None);
         add(C::BoxSel, "Box select", ph::SELECTION, "Select", OBJ | EDT, Some((n, K::B)));
         add(C::Linked, "Select linked", ph::LINK, "Select", EDT, Some((n, K::L)));
-        add(C::Grow, "Select More", ph::ARROWS_OUT, "Select", EDT, Some((c, K::Plus)));
-        add(C::Shrink, "Select Less", ph::ARROWS_IN, "Select", EDT, Some((c, K::Minus)));
+        add(C::Grow, "Grow", ph::ARROWS_OUT, "Select", EDT, Some((c, K::Plus)));
+        add(C::Shrink, "Shrink", ph::ARROWS_IN, "Select", EDT, Some((c, K::Minus)));
         add(C::Bounds, "Open edges", ph::LINE_SEGMENTS, "Select", EDT, None);
         add(C::NonManifold, "Problem edges", ph::WARNING, "Select", EDT, None);
         add(C::Tab, "Toggle Edit mode", ph::VECTOR_THREE, "View", ANY, Some((n, K::Tab)));
@@ -129,7 +127,6 @@ pub fn table() -> &'static [Cmd] {
         add(C::Sfx, "Sound effects", ph::SPEAKER_HIGH, "View", ANY, None);
         add(C::AddRef, "Add reference", ph::IMAGE, "View", ANY, None);
         add(C::Refs, "Show references", ph::IMAGES, "View", ANY, None);
-        add(C::Vfx, "VFX studio", ph::SPARKLE, "View", ANY, None);
         add(C::Anim, "Animator", ph::FILM_STRIP, "View", ANY, None);
         add(C::AddKey, "Add keyframe", ph::DIAMOND, "View", OBJ, Some((n, K::K)));
         add(C::FxPlay, "Play or pause", ph::PLAY, "View", ANY, Some((n, K::Space)));
@@ -151,13 +148,9 @@ pub fn table() -> &'static [Cmd] {
         add(C::ShadeM, "Material view", ph::PALETTE, "View", ANY, None);
         add(C::Xray, "X-ray", ph::SCAN, "View", ANY, Some((a, K::Z)));
         add(C::Wire, "Show wires", ph::POLYGON, "View", ANY, None);
-        add(C::Grid, "Show grid", ph::GRID_FOUR, "View", ANY, None);
-        add(C::Lighting, "Lighting…", ph::SUN_HORIZON, "View", ANY, None);
-        add(C::Base, "Show baseplate", ph::CHECKERBOARD, "View", ANY, None);
-        add(C::Shadows, "Shadows", ph::SUN, "View", ANY, None);
         add(C::Checker, "Checker texture", ph::CHECKERBOARD, "View", ANY, None);
         add(C::UvWin, "UV layout", ph::IMAGE, "View", ANY, None);
-        add(C::Fps, "FPS counter", ph::GAUGE, "View", ANY, None);
+        add(C::Music, "Settings", ph::GEAR_SIX, "View", ANY, None);
         add(C::Sound, "Interface sounds", ph::SPEAKER_HIGH, "View", ANY, None);
         add(C::Link, "Connect an AI", ph::PLUGS_CONNECTED, "View", ANY, None);
         add(C::Panel, "Side panel", ph::SIDEBAR_SIMPLE, "View", ANY, Some((n, K::N)));
@@ -194,7 +187,7 @@ pub fn run(ed: &mut Editor, c: C, mouse: Vec2) -> bool {
         C::Undo => ed.undo(), C::Redo => ed.redo(),
         C::AddMod(_) | C::Remesh | C::OriginCenter | C::OriginCursor if ed.active().is_some_and(|o| o.soft()) => ed.err("That works on shapes"),
         C::Add(p) => { let mut o = p.defaults(); if edit { o.size *= unit * 0.25; } let at = ed.cursor; ed.run(Op::Add { prim: p, o, at }); }
-        C::Text => { let at = ed.cursor; ed.run(Op::Text { s: "RuForma Studio".into(), size: 1.5, depth: 0.3, at }); }
+        C::Text => { let at = ed.cursor; ed.run(Op::Text { s: "RuVoai".into(), size: 1.5, depth: 0.3, at }); }
         C::Dup => if edit { ed.do_edit("Duplicate", |m, s| if s.any() { ops::duplicate(m, s); Ok(()) } else { Err("Nothing is selected") }); if ed.esel.any() { ed.begin(Xf::Move, None, mouse, false); } } else if ed.duplicate() { ed.begin(Xf::Move, None, mouse, false) },
         C::Delete => if edit { let k = ed.smode; ed.delete_elems(k) } else { ed.delete_objects() },
         C::DelV => ed.delete_elems(SelMode::Vert), C::DelE => ed.delete_elems(SelMode::Edge), C::DelF => ed.delete_elems(SelMode::Face),
@@ -211,9 +204,8 @@ pub fn run(ed: &mut Editor, c: C, mouse: Vec2) -> bool {
         C::AddMod(i) => if ed.active().is_some() { ed.push("Add Modifier"); let mut m = Mod::all()[i as usize].clone(); if let Mod::Bevel { width, .. } = &mut m { *width = unit * 0.04; } ed.active_mut().unwrap().mods.push(Modifier { on: true, m }); } else { ed.err("Select an object first") },
         C::Tab => { let m = if ed.mode == Mode::Object { Mode::Edit } else { Mode::Object }; ed.set_mode(m) }
         C::Sculpt => ed.set_mode(Mode::Sculpt), C::ObjMode => { ed.leave_vfx(); ed.leave_anim(); ed.set_mode(Mode::Object) }
-        C::Vfx => ed.enter_vfx(),
-        C::Effect(i) => ed.add_effect(crate::vfx::PRESETS[i as usize]),
-        C::FxPlay => if ed.anim { ed.toggle_play() } else { ed.fx_play = !ed.fx_play },
+        C::Vfx | C::Effect(_) => ed.say("VFX in progress · AI only"),
+        C::FxPlay => if ed.anim { ed.toggle_play() } else if ed.vfx { ed.say("VFX in progress · AI only") },
         C::Anim => ed.enter_anim(),
         C::AddKey => if ed.sel.is_empty() { ed.err("Select an object to key") } else { ed.set_mode(Mode::Object); if !ed.anim { ed.enter_anim(); } ed.push("Add Keyframe"); let l = ed.sel.clone(); ed.key_at(&l); },
         C::Attach => ed.attach_sel(), C::Detach => ed.detach_sel(),
@@ -225,18 +217,6 @@ pub fn run(ed: &mut Editor, c: C, mouse: Vec2) -> bool {
         C::NonManifold => { ed.set_smode(SelMode::Edge); ed.select_by(|m| ops::Sel::from_edges(m, m.edge_faces().iter().filter(|x| x.1.len() != 2).map(|x| *x.0))) }
         C::BoxSel => ed.tool = Tool::Box,
         C::Move => ed.begin(Xf::Move, None, mouse, false), C::Rotate => ed.begin(Xf::Rotate, None, mouse, false), C::Scale => ed.begin(Xf::Scale, None, mouse, false),
-        C::Align(axis) => {
-            if axis > 2 { ed.err("Invalid alignment axis"); }
-            else if ed.sel.len() < 2 { ed.err("Select at least two objects to align"); }
-            else if let Some(active) = ed.active().map(|o| o.pos[axis as usize]) {
-                ed.push("Align Objects");
-                for id in ed.sel.clone() {
-                    if let Some(o) = ed.scene.get_mut(id) { o.pos[axis as usize] = active; }
-                }
-                ed.dirty = true;
-                ed.say(format!("Aligned {} objects on {}", ed.sel.len(), ["X", "Y", "Z"][axis as usize]));
-            }
-        }
         C::Extrude => if ed.esel.f.iter().any(|f| *f) { ed.run_drag(Op::Extrude { dist: 0.0 }, mouse) } else if ed.run(Op::Extrude { dist: 0.0 }) { ed.last = None; ed.begin(Xf::Move, None, mouse, false) },
         C::ExtrudeEach => ed.run_drag(Op::ExtrudeEach { dist: 0.0 }, mouse),
         C::Inset => ed.run_drag(Op::Inset { w: 0.0, depth: 0.0, each: false }, mouse),
@@ -270,8 +250,13 @@ pub fn run(ed: &mut Editor, c: C, mouse: Vec2) -> bool {
         C::Front => ed.cam.view(-Q, 0.0), C::Back => ed.cam.view(Q, 0.0), C::Right => ed.cam.view(0.0, 0.0), C::Left => ed.cam.view(PI, 0.0), C::Top => ed.cam.view(-Q, 1.5607), C::Bottom => ed.cam.view(-Q, -1.5607),
         C::Ortho => ed.cam.ortho = !ed.cam.ortho, C::FrameSel => ed.frame_sel(), C::FrameAll => ed.frame_all(),
         C::ShadeW => ed.shading = Shading::Wire, C::ShadeS => ed.shading = Shading::Solid, C::ShadeM => ed.shading = Shading::Material,
-        C::Xray => ed.xray = !ed.xray, C::Wire => ed.wire = !ed.wire, C::Grid => ed.grid = !ed.grid, C::Checker => ed.checker = !ed.checker, C::Prop => { ed.prop_edit = !ed.prop_edit; let s = if ed.prop_edit { "Proportional editing on" } else { "Proportional editing off" }; ed.say(s) } C::Snap => ed.snap = !ed.snap,
+        C::Xray => ed.xray = !ed.xray, C::Wire => ed.wire = !ed.wire, C::Checker => ed.checker = !ed.checker, C::Prop => { ed.prop_edit = !ed.prop_edit; let s = if ed.prop_edit { "Proportional editing on" } else { "Proportional editing off" }; ed.say(s) } C::Snap => ed.snap = !ed.snap,
         _ => return false,
     }
     true
+}
+
+#[test]
+fn studio_manual_vfx_unavailable() {
+    assert!(!table().iter().any(|x| matches!(x.c, C::Vfx | C::Effect(_))));
 }

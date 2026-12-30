@@ -295,7 +295,7 @@ class BMesh:
         me = getattr(me, '_mesh', me); s = me._b(); n = len(self.verts); self._read(s._flat()); _carry(s, self)
     def to_mesh(self, me): me._bm = self.copy(); me._src = None; me._cuts = []; me._touched = True
     def from_object(self, o, depsgraph=None): self._read(o._evaluated_bm()._flat())
-    # ---- to and from RuForma Studio
+    # ---- to and from RuVoai
     def _flat(self):
         self._index(); m = {'v': [x for v in self.verts._l for x in v._co._d], 'f': [[v.index for v in f._v] for f in self.faces._l], 'm': [int(f.material_index) for f in self.faces._l], 's': [f._smooth for f in self.faces._l]}
         m['e'] = [[a.index, b.index] for a, b in [e.verts for e in self.edges._l if not e._f]]
@@ -319,7 +319,7 @@ class BMesh:
         if uv: self.loops.layers.uv.verify()
         return V, F
     def _run(self, op, geom=(), **k):
-        # One of RuForma Studio's own tools. Vertices, edges and faces that are still there afterwards stay the same objects.
+        # One of RuVoai's own tools. Vertices, edges and faces that are still there afterwards stay the same objects.
         self._index(); q = {'op': op, 'mesh': self._flat(), 'sv': [], 'se': [], 'sf': [], **k}
         for g in geom:
             if not g.is_valid: raise ReferenceError('BMesh data has been removed')
@@ -478,7 +478,7 @@ def create_icosphere(bm, subdivisions=1, radius=1.0, matrix=None, calc_uvs=False
 @_op
 def create_vert(bm, co=(0, 0, 0)): return {'vert': [bm.verts.new(co)]}
 @_op
-def create_monkey(bm, matrix=None, calc_uvs=False): raise RuntimeError("Suzanne isn't in RuForma Studio. Model a head of your own")
+def create_monkey(bm, matrix=None, calc_uvs=False): raise RuntimeError("Suzanne isn't in RuVoai. Model a head of your own")
 
 # ---- Moving
 @_op
@@ -690,7 +690,7 @@ def contextual_create(bm, geom=(), mat_nr=0, use_smooth=False):
     for x in fs: x.material_index, x._smooth = mat_nr, use_smooth
     return {'faces': fs, 'edges': []}
 
-# ---- RuForma Studio's own tools behind Blender's names
+# ---- RuVoai's own tools behind Blender's names
 @_op
 def bevel(bm, geom=(), offset=0.0, offset_type='OFFSET', segments=1, profile=0.5, profile_type='SUPERELLIPSE', affect='EDGES', clamp_overlap=True, vertex_only=None, **k):
     v, e, f = _split(geom)
@@ -699,7 +699,7 @@ def bevel(bm, geom=(), offset=0.0, offset_type='OFFSET', segments=1, profile=0.5
         e = e or [x for q in f for x in q.edges]; s = set(v) if v and not e else set(); e = e or [x for x in bm.edges if x.verts[0] in s and x.verts[1] in s]
         if not e: return {'faces': [], 'edges': [], 'verts': []}
         if clamp_overlap:
-            pass # RuForma Studio holds back each corner on its own, so one short edge doesn't undo all of it.
+            pass # RuVoai holds back each corner on its own, so one short edge doesn't undo all of it.
         r = bm._run('bevel', e, amount=offset, count=max(1, segments), profile=profile)
     return {'faces': r['new_faces'], 'edges': r['new_edges'], 'verts': r['new_verts']}
 @_op

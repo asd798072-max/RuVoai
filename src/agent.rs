@@ -19,7 +19,7 @@ struct Step {
     text: Option<String>, vertices: Vec<Vec3>, points: Vec<glam::Vec2>, radius: Option<f32>, far_only: bool, faces: Vec<Vec<u32>>,
     position: Option<Vec3>, rotation: Option<Vec3>, size: Option<Vec3>,
     color: Option<String>, metallic: Option<f32>, roughness: Option<f32>, glow: Option<f32>, opacity: Option<f32>, smooth: Option<bool>, visible: Option<bool>,
-    side: Option<String>, action: Option<String>, amount: Option<f32>, depth: Option<f32>,
+    side: Option<String>, action: Option<String>, amount: Option<f32>,
     modifier: Option<String>, settings: Option<serde_json::Map<String, Value>>,
     with: Option<String>, how: Option<String>,
     preset: Option<String>, layers: Vec<serde_json::Map<String, Value>>, length: Option<f32>, scale: Option<f32>,
@@ -46,417 +46,30 @@ struct KeyIn { time: f32, #[serde(rename = "move")] shift: Option<Vec3>, turn: O
 type R<T> = Result<T, String>;
 
 pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
+    run_tracked(ed,tool,args,&mut vec![])
+}
+
+pub fn run_tracked(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::camera::Camera>) -> R<Out> {
+    // Keep recursive scripting and geometry off Android's small GL thread stack.
+    // Only CPU-side Editor state is borrowed. The caller waits before drawing again.
+    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"look_around"|"check_model"|"blueprint") {
+        return std::thread::scope(|scope| {
+            std::thread::Builder::new().name("model-worker".into()).stack_size(16 << 20)
+                .spawn_scoped(scope, || dispatch(ed,tool,args,route))
+                .map_err(|_| "Could not start the model worker. Try a smaller build.")?
+                .join().map_err(|_| "Model processing stopped. Check get_scene before retrying.".to_owned())?
+        });
+    }
+    dispatch(ed,tool,args,route)
+}
+
+fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::camera::Camera>) -> R<Out> {
+    if !ed.scene.language.permits(tool) {
+        return Err(format!("Project language is {}. Use the build tool or the selected language. Change it in AI connections.",ed.scene.language.title()));
+    }
     match tool {
-        "list_objects" => {
-            let scene: Value = serde_json::from_str(&describe(ed)).map_err(|e| e.to_string())?;
-            let query = args["query"].as_str().unwrap_or("").trim().to_lowercase();
-            let selected_only = args["selected_only"] == true;
-            let objects = scene["objects"].as_array().ok_or("Scene object list is unavailable")?;
-            let found: Vec<Value> = objects.iter().filter(|o| {
-                (!selected_only || o["selected"] == true) &&
-                (query.is_empty() || o["name"].as_str().unwrap_or("").to_lowercase().contains(&query))
-            }).take(400).cloned().collect();
-            Ok(Out::Text(json!({ "total_in_scene": scene["object_count"], "returned": found.len(), "objects": found }).to_string()))
-        }
-        "inspect_object" => {
-            let name = args["name"].as_str().ok_or("inspect_object needs a name")?;
-            let scene: Value = serde_json::from_str(&describe(ed)).map_err(|e| e.to_string())?;
-            let objects = scene["objects"].as_array().ok_or("Scene object list is unavailable")?;
-            let item = objects.iter().find(|o| o["name"].as_str().is_some_and(|n| n.eq_ignore_ascii_case(name)))
-                .ok_or_else(|| format!("No object named {name}"))?;
-            Ok(Out::Text(item.to_string()))
-        }
-        "mesh_topology" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let object = ed.scene.get(id).ok_or("Object disappeared")?;
-            let edges = object.mesh.edge_faces();
-            let boundary = edges.values().filter(|f| f.len() == 1).count();
-            let non_manifold = edges.values().filter(|f| f.len() != 2).count();
-            let isolated = object.mesh.pos.iter().enumerate().filter(|(i, _)| object.mesh.neighbors().get(*i).is_none_or(|n| n.is_empty())).count();
-            Ok(Out::Text(json!({
-                "name": object.name, "vertices": object.mesh.pos.len(),
-                "faces": object.mesh.faces.len(), "edges": edges.len(),
-                "boundary_edges": boundary, "non_manifold_edges": non_manifold,
-                "isolated_vertices": isolated,
-                "closed_manifold": !edges.is_empty() && non_manifold == 0 && isolated == 0
-            }).to_string()))
-        }
-        "scene_stats" => {
-            let scene = ed.scene.resting();
-            let objects = &scene.objects;
-            let mesh_objects: Vec<_> = objects.iter().filter(|o| o.lamp.is_none() && o.fx.is_none() && o.bone.is_none()).collect();
-            let vertices: usize = mesh_objects.iter().map(|o| o.mesh.pos.len()).sum();
-            let faces: usize = mesh_objects.iter().map(|o| o.mesh.faces.len()).sum();
-            let triangles: usize = mesh_objects.iter().map(|o| o.mesh.tri_count()).sum();
-            let selected = objects.iter().filter(|o| ed.sel.contains(&o.id)).count();
-            let modifiers: usize = objects.iter().map(|o| o.mods.len()).sum();
-            Ok(Out::Text(json!({
-                "objects": objects.len(), "selected": selected,
-                "visible": objects.iter().filter(|o| o.visible).count(),
-                "hidden": objects.iter().filter(|o| !o.visible).count(),
-                "mesh_objects": mesh_objects.len(), "vertices": vertices, "faces": faces, "triangles": triangles,
-                "modifiers": modifiers, "lights": objects.iter().filter(|o| o.lamp.is_some()).count(),
-                "effects": objects.iter().filter(|o| o.fx.is_some()).count(),
-                "animated_objects": objects.iter().filter(|o| !o.keys.is_empty()).count(),
-                "sounds": scene.sounds.len(), "references": scene.refs.len(),
-                "animation_seconds": scene.clip.length as f32 / crate::anim::FPS
-            }).to_string()))
-        }
-        "selected_objects" => {
-            let scene: Value = serde_json::from_str(&describe(ed)).map_err(|e| e.to_string())?;
-            let objects = scene["objects"].as_array().ok_or("Scene object list is unavailable")?;
-            let found: Vec<Value> = objects.iter().filter(|o| o["selected"] == true).cloned().collect();
-            Ok(Out::Text(json!({ "selected_count": found.len(), "objects": found }).to_string()))
-        }
-        "object_bounds" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            if o.mesh.pos.is_empty() { return Err("That object has no mesh bounds".into()); }
-            let (lo, hi) = o.mesh.bounds();
-            let mut world_lo = Vec3::splat(f32::INFINITY);
-            let mut world_hi = Vec3::splat(f32::NEG_INFINITY);
-            for x in [lo.x, hi.x] { for y in [lo.y, hi.y] { for z in [lo.z, hi.z] {
-                let p = o.pos + o.quat() * (Vec3::new(x, y, z) * o.scale);
-                world_lo = world_lo.min(p); world_hi = world_hi.max(p);
-            } } }
-            Ok(Out::Text(json!({
-                "name": o.name, "local_min": lo.to_array(), "local_max": hi.to_array(),
-                "world_min": world_lo.to_array(), "world_max": world_hi.to_array(),
-                "world_size": (world_hi - world_lo).to_array(), "world_center": ((world_hi + world_lo) * 0.5).to_array()
-            }).to_string()))
-        }
-        "inspect_materials" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            Ok(Out::Text(json!({ "object": o.name, "materials": serde_json::to_value(&o.mats).map_err(|e| e.to_string())? }).to_string()))
-        }
-        "inspect_modifiers" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            Ok(Out::Text(json!({ "object": o.name, "modifiers": serde_json::to_value(&o.mods).map_err(|e| e.to_string())? }).to_string()))
-        }
-        "inspect_animation" => {
-            let scene = ed.scene.resting();
-            let id = args["name"].as_str().map(str::to_string);
-            let objects: Vec<Value> = scene.objects.iter().filter(|o| id.as_ref().is_none_or(|n| o.name.eq_ignore_ascii_case(n)))
-                .filter(|o| !o.keys.is_empty()).map(|o| json!({
-                    "name": o.name, "key_count": o.keys.len(),
-                    "keys": o.keys.iter().map(|k| json!({"frame": k.f, "seconds": k.f as f32 / crate::anim::FPS, "position": k.pos.to_array(), "rotation": k.rot.to_array(), "scale": k.scale.to_array(), "ease": k.ease, "direction": k.dir})).collect::<Vec<_>>()
-                })).collect();
-            Ok(Out::Text(json!({ "clip_seconds": scene.clip.length as f32 / crate::anim::FPS, "looped": scene.clip.looped, "animated_objects": objects }).to_string()))
-        }
-        "inspect_lights" => {
-            let scene = ed.scene.resting();
-            let lights: Vec<Value> = scene.objects.iter().filter_map(|o| o.lamp.as_ref().map(|l| json!({
-                "name": o.name, "position": o.pos.to_array(), "rotation": o.rot.to_array(),
-                "kind": l.kind, "color": hex(l.color), "power": l.power, "range": l.range, "angle": l.angle, "visible": o.visible
-            }))).collect();
-            Ok(Out::Text(json!({ "count": lights.len(), "lights": lights, "environment": scene.sky }).to_string()))
-        }
-        "inspect_references" => {
-            let scene = ed.scene.resting();
-            Ok(Out::Text(json!({ "count": scene.refs.len(), "references": serde_json::to_value(&scene.refs).map_err(|e| e.to_string())? }).to_string()))
-        }
-        "inspect_sounds" => {
-            let scene = ed.scene.resting();
-            Ok(Out::Text(json!({ "count": scene.sounds.len(), "sounds": serde_json::to_value(&scene.sounds).map_err(|e| e.to_string())? }).to_string()))
-        }
-        "inspect_scene_health" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
-        "inspect_mesh_uvs" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let corners: usize = o.mesh.faces.iter().map(|f| f.v.len()).sum();
-            let uv_count: usize = o.mesh.faces.iter().map(|f| f.uv.len()).sum();
-            let invalid = o.mesh.faces.iter().flat_map(|f| f.uv.iter()).filter(|uv| !uv.is_finite()).count();
-            let outside = o.mesh.faces.iter().flat_map(|f| f.uv.iter()).filter(|uv| uv.is_finite() && (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0)).count();
-            Ok(Out::Text(json!({"object":o.name,"face_corners":corners,"uv_coordinates":uv_count,"missing_uv_corners":corners.saturating_sub(uv_count),"invalid_uvs":invalid,"uvs_outside_0_1":outside}).to_string()))
-        }
-        "inspect_mesh_creases" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let weights: Vec<f32> = o.mesh.crease.iter().map(|(_,w)| *w).collect();
-            let avg = if weights.is_empty() { 0.0 } else { weights.iter().sum::<f32>() / weights.len() as f32 };
-            Ok(Out::Text(json!({"object":o.name,"crease_edges":weights.len(),"average_weight":avg,"maximum_weight":weights.iter().copied().fold(0.0,f32::max)}).to_string()))
-        }
-        "inspect_object_metadata" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            Ok(Out::Text(json!({"name":o.name,"primitive":o.prim.map(|p| format!("{p:?}")),"mesh_asset_id":o.mesh_id,"credit":o.credit,"locked":o.locked,"visible":o.visible,"smooth_angle_degrees":o.smooth_angle.to_degrees(),"selected":ed.sel.contains(&o.id)}).to_string()))
-        }
-        "inspect_surface" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let smooth = o.mesh.faces.iter().filter(|f| f.smooth).count();
-            let flat = o.mesh.faces.len().saturating_sub(smooth);
-            Ok(Out::Text(json!({"object":o.name,"smooth_faces":smooth,"flat_faces":flat,"material_slots":o.mats.len(),"smooth_angle_degrees":o.smooth_angle.to_degrees()}).to_string()))
-        }
-        "inspect_scene_objects_by_type" => {
-            let scene = ed.scene.resting();
-            let mut meshes=0usize; let mut lights=0usize; let mut effects=0usize; let mut bones=0usize;
-            for o in &scene.objects { if o.lamp.is_some(){lights+=1;} else if o.fx.is_some(){effects+=1;} else if o.bone.is_some(){bones+=1;} else {meshes+=1;} }
-            Ok(Out::Text(json!({"total":scene.objects.len(),"meshes":meshes,"lights":lights,"effects":effects,"bones":bones}).to_string()))
-        }
-        "inspect_asset_credits" => {
-            let scene = ed.scene.resting();
-            let items: Vec<Value> = scene.objects.iter().filter(|o| !o.credit.is_empty() || !o.mesh_id.is_empty()).map(|o| json!({"name":o.name,"credit":o.credit,"mesh_asset_id":o.mesh_id})).collect();
-            Ok(Out::Text(json!({"credited_assets":items.len(),"assets":items}).to_string()))
-        }
-        "inspect_scene_visibility" => {
-            let scene = ed.scene.resting();
-            let visible = scene.objects.iter().filter(|o| o.visible).count();
-            let selected_visible = scene.objects.iter().filter(|o| o.visible && ed.sel.contains(&o.id)).count();
-            Ok(Out::Text(json!({"total":scene.objects.len(),"visible":visible,"hidden":scene.objects.len()-visible,"selected":ed.sel.len(),"selected_visible":selected_visible}).to_string()))
-        }
-        "inspect_scene_materials" => {
-            let scene = ed.scene.resting();
-            let materials: Vec<Value> = scene.objects.iter().flat_map(|o| o.mats.iter().map(move |m| json!({"object":o.name.clone(),"name":m.name.clone(),"color":hex([m.color[0],m.color[1],m.color[2]]),"metallic":m.metallic,"roughness":m.roughness,"emission":m.emission,"texture":m.tex.as_ref().map(|t| &t.name)}))).collect();
-            Ok(Out::Text(json!({"material_slots":materials.len(),"materials":materials}).to_string()))
-        }
-        "inspect_object_smoothness" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let smooth = o.mesh.faces.iter().filter(|f| f.smooth).count();
-            Ok(Out::Text(json!({"object":o.name,"smooth_faces":smooth,"flat_faces":o.mesh.faces.len()-smooth,"smooth_angle_degrees":o.smooth_angle.to_degrees()}).to_string()))
-        }
-        "inspect_mesh_degeneracy" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let degenerate = o.mesh.faces.iter().filter(|f| f.v.len()<3 || o.mesh.face_normal_raw(f).length_squared()<1e-12).count();
-            Ok(Out::Text(json!({"object":o.name,"faces":o.mesh.faces.len(),"degenerate_faces":degenerate,"valid_faces":o.mesh.faces.len().saturating_sub(degenerate)}).to_string()))
-        }
-        "inspect_mesh_quality" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let m = &o.mesh;
-            let invalid_positions = m.pos.iter().filter(|p| !p.is_finite()).count();
-            let mut invalid_indices = 0usize;
-            let mut degenerate_faces = 0usize;
-            let mut used = vec![false; m.pos.len()];
-            for face in &m.faces {
-                if face.v.len() < 3 { degenerate_faces += 1; }
-                let mut valid = true;
-                for &index in &face.v {
-                    if let Some(slot) = used.get_mut(index as usize) { *slot = true; }
-                    else { invalid_indices += 1; valid = false; }
-                }
-                if !valid || face.v.len() < 3 { continue; }
-                let Some(&first) = face.v.first().and_then(|i| m.pos.get(*i as usize)) else { continue; };
-                if !first.is_finite() { degenerate_faces += 1; continue; }
-                let mut area2 = 0.0f32;
-                for pair in face.v[1..].windows(2) {
-                    let Some(&b) = m.pos.get(pair[0] as usize) else { continue; };
-                    let Some(&c) = m.pos.get(pair[1] as usize) else { continue; };
-                    if !b.is_finite() || !c.is_finite() { continue; }
-                    area2 += (b - first).cross(c - first).length();
-                }
-                if !area2.is_finite() || area2 <= 1e-12 { degenerate_faces += 1; }
-            }
-            let edges = m.edge_faces();
-            let boundary_edges = edges.values().filter(|faces| faces.len() == 1).count();
-            let non_manifold_edges = edges.values().filter(|faces| faces.len() != 2).count();
-            let zero_length_edges = edges.keys().filter(|edge| {
-                match (m.pos.get(edge[0] as usize), m.pos.get(edge[1] as usize)) {
-                    (Some(a), Some(b)) => a.is_finite() && b.is_finite() && a.distance_squared(*b) <= 1e-12,
-                    _ => false,
-                }
-            }).count();
-            let isolated_vertices = used.iter().filter(|used| !**used).count();
-            let quality_ok = invalid_positions == 0 && invalid_indices == 0 && degenerate_faces == 0
-                && non_manifold_edges == 0 && isolated_vertices == 0 && zero_length_edges == 0;
-            Ok(Out::Text(json!({
-                "object": o.name, "vertices": m.pos.len(), "faces": m.faces.len(), "edges": edges.len(),
-                "invalid_vertex_positions": invalid_positions, "invalid_face_indices": invalid_indices,
-                "degenerate_faces": degenerate_faces, "boundary_edges": boundary_edges,
-                "non_manifold_edges": non_manifold_edges, "isolated_vertices": isolated_vertices,
-                "zero_length_edges": zero_length_edges, "closed_manifold": !edges.is_empty() && non_manifold_edges == 0 && boundary_edges == 0,
-                "quality_ok": quality_ok
-            }).to_string()))
-        }
-        "inspect_mesh_vertex_density" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let (lo,hi)=o.mesh.bounds(); let d=hi-lo; let volume=(d.x*d.y*d.z).abs();
-            Ok(Out::Text(json!({"object":o.name,"vertices":o.mesh.pos.len(),"bounds_size":d.to_array(),"bounds_volume":volume,"vertices_per_cubic_unit":if volume>1e-9{o.mesh.pos.len() as f32/volume}else{0.0}}).to_string()))
-        }
-        "inspect_modifier_estimate" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let mut estimate=o.mesh.tri_count() as f64;
-            for m in &o.mods { estimate *= match &m.m {
-                Mod::Subsurf{levels}=>4f64.powi(*levels as i32),
-                Mod::Array{count,..}|Mod::RadialArray{count,..}=>*count as f64,
-                Mod::Mirror{axis,..}=>2f64.powi(axis.iter().filter(|v|**v).count() as i32),
-                Mod::Screw{steps,..}=>*steps as f64*2.0,
-                Mod::Wireframe{..}=>8.0, Mod::Skin{sides,..}=>*sides as f64*3.0,
-                Mod::Bevel{segs,..}=>3.0+*segs as f64*2.0, Mod::Solidify{..}=>2.5, _=>1.0
-            }; }
-            Ok(Out::Text(json!({"object":o.name,"base_triangles":o.mesh.tri_count(),"estimated_evaluated_triangles":estimate,"warning":estimate>1_000_000.0}).to_string()))
-        }
-        "inspect_active_object" => {
-            let name = ed.active().map(|o| o.name.clone()).ok_or("There is no active object")?;
-            run(ed, "inspect_object", &json!({"name":name}))
-        }
-        "inspect_visibility" => {
-            let scene = ed.scene.resting();
-            let items: Vec<Value> = scene.objects.iter().map(|o| json!({"name":o.name,"visible":o.visible,"selected":ed.sel.contains(&o.id)})).collect();
-            Ok(Out::Text(json!({"objects":items.len(),"items":items}).to_string()))
-        }
-        "inspect_object_links" => {
-            let scene = ed.scene.resting();
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = scene.get(id).ok_or("Object disappeared")?;
-            let parent = o.attach.and_then(|p| scene.get(p)).map(|p| p.name.clone());
-            let children: Vec<String> = scene.objects.iter().filter(|x| x.attach == Some(id)).map(|x| x.name.clone()).collect();
-            Ok(Out::Text(json!({"name":o.name,"parent":parent,"children":children,"joint_local":o.joint.to_array()}).to_string()))
-        }
-        "inspect_mesh_components" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let neighbors = o.mesh.neighbors();
-            let mut seen = vec![false; neighbors.len()];
-            let mut sizes = Vec::new();
-            for start in 0..neighbors.len() {
-                if seen[start] { continue; }
-                seen[start] = true;
-                let mut stack = vec![start];
-                let mut count = 0usize;
-                while let Some(i) = stack.pop() {
-                    count += 1;
-                    for &j in &neighbors[i] {
-                        let j = j as usize;
-                        if j < seen.len() && !seen[j] { seen[j] = true; stack.push(j); }
-                    }
-                }
-                sizes.push(count);
-            }
-            sizes.sort_unstable_by(|a,b| b.cmp(a));
-            Ok(Out::Text(json!({"object":o.name,"component_count":sizes.len(),"component_vertex_counts":sizes}).to_string()))
-        }
-        "inspect_scene_settings" => {
-            let scene = ed.scene.resting();
-            Ok(Out::Text(json!({"lighting":scene.sky,"animation":{"length_frames":scene.clip.length,"length_seconds":scene.clip.length as f32 / crate::anim::FPS,"looped":scene.clip.looped},"object_count":scene.objects.len()}).to_string()))
-        }
-        "inspect_effects" => {
-            let scene = ed.scene.resting();
-            let effects: Vec<Value> = scene.objects.iter().filter_map(|o| o.fx.as_ref().map(|fx| json!({"name":o.name,"position":o.pos.to_array(),"rotation":o.rot.to_array(),"scale":o.even(),"visible":o.visible,"effect":fx}))).collect();
-            Ok(Out::Text(json!({"count":effects.len(),"effects":effects}).to_string()))
-        }
-        "inspect_transforms" => {
-            let scene: Value = serde_json::from_str(&describe(ed)).map_err(|e| e.to_string())?;
-            let objects = scene["objects"].as_array().ok_or("Scene object list is unavailable")?;
-            let name = args["name"].as_str();
-            let transforms: Vec<Value> = objects.iter().filter(|o| name.is_none_or(|n| o["name"].as_str().is_some_and(|v| v.eq_ignore_ascii_case(n))))
-                .map(|o| json!({"name":o["name"],"position":o["position"],"rotation":o["rotation"],"size":o["size"],"selected":o["selected"]})).collect();
-            Ok(Out::Text(json!({"count":transforms.len(),"transforms":transforms}).to_string()))
-        }
-        "inspect_object_geometry" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let (lo, hi) = o.mesh.bounds();
-            Ok(Out::Text(json!({"name":o.name,"vertices":o.mesh.pos.len(),"faces":o.mesh.faces.len(),"triangles":o.mesh.tri_count(),"local_min":lo.to_array(),"local_max":hi.to_array(),"modifiers":o.mods.len(),"has_skin":o.skin.is_some()}).to_string()))
-        }
-        "inspect_mesh_edges" => {
-            let id = find(ed, &args["name"].as_str().map(str::to_string))?;
-            let o = ed.scene.get(id).ok_or("Object disappeared")?;
-            let edges = o.mesh.edge_faces();
-            let boundary_count = edges.values().filter(|f| f.len() == 1).count();
-            let non_manifold_count = edges.values().filter(|f| f.len() != 2).count();
-            let boundary: Vec<_> = edges.iter().filter(|(_, f)| f.len() == 1).map(|(e,_)| *e).take(500).collect();
-            let nonmanifold: Vec<_> = edges.iter().filter(|(_, f)| f.len() != 2).map(|(e,_)| *e).take(500).collect();
-            Ok(Out::Text(json!({"object":o.name,"edge_count":edges.len(),"boundary_count":boundary_count,"non_manifold_count":non_manifold_count,"boundary_edges_sample":boundary,"non_manifold_edges_sample":nonmanifold}).to_string()))
-        }
-        "inspect_scene_bounds" => {
-            let scene = ed.scene.resting();
-            let bounds = scene.bounds(&|o| o.visible && !o.soft());
-            Ok(Out::Text(json!({"bounds":bounds.map(|(a,b)| json!({"min":a.to_array(),"max":b.to_array(),"size":(b-a).to_array(),"center":((a+b)*0.5).to_array()}))}).to_string()))
-        }
-        "inspect_material_summary" => {
-            let scene = ed.scene.resting();
-            let rows: Vec<Value> = scene.objects.iter().map(|o| json!({"object":o.name,"slots":o.mats.len(),"materials":o.mats.iter().enumerate().map(|(i,m)| json!({"slot":i,"color":hex([m.color[0],m.color[1],m.color[2]]),"metallic":m.metallic,"roughness":m.roughness,"texture":m.tex.as_ref().map(|t| &t.name)})).collect::<Vec<_>>()})).collect();
-            Ok(Out::Text(json!({"objects":rows.len(),"materials":rows}).to_string()))
-        }
-        "inspect_animation_summary" => {
-            let scene = ed.scene.resting();
-            let keys: usize = scene.objects.iter().map(|o| o.keys.len()).sum();
-            Ok(Out::Text(json!({"animated":scene.animated(),"object_count":scene.objects.iter().filter(|o| !o.keys.is_empty()).count(),"key_count":keys,"frames":scene.clip.length,"seconds":scene.clip.length as f32 / crate::anim::FPS,"looped":scene.clip.looped}).to_string()))
-        }
-        "inspect_selection_bounds" => {
-            let scene = ed.scene.resting();
-            let bounds = scene.bounds(&|o| ed.sel.contains(&o.id) && o.visible && !o.soft());
-            Ok(Out::Text(json!({"selected_count":ed.sel.len(),"bounds":bounds.map(|(a,b)| json!({"min":a.to_array(),"max":b.to_array(),"size":(b-a).to_array(),"center":((a+b)*0.5).to_array()}))}).to_string()))
-        }
-        "inspect_triangle_budget" => {
-            let scene = ed.scene.resting();
-            let mut rows: Vec<Value> = scene.objects.iter().filter(|o| !o.soft()).map(|o| json!({"name":o.name,"base_triangles":o.mesh.tri_count(),"vertices":o.mesh.pos.len(),"modifiers":o.mods.len()})).collect();
-            rows.sort_by_key(|v| std::cmp::Reverse(v["base_triangles"].as_u64().unwrap_or(0)));
-            let total: u64 = rows.iter().map(|v| v["base_triangles"].as_u64().unwrap_or(0)).sum();
-            Ok(Out::Text(json!({"base_triangle_total":total,"objects":rows}).to_string()))
-        }
+        "scenes" => Ok(Out::Text(crate::scenes::tool(ed,args)?)),
         "get_scene" => Ok(Out::Text(describe(ed))),
-        "set_transform" => one(ed, json!({"op":"edit","object":args["name"],"position":args["position"],"rotation":args["rotation"],"size":args["size"]}), args, "Transform"),
-        "set_material" => one(ed, json!({"op":"edit","object":args["name"],"color":args["color"],"metallic":args["metallic"],"roughness":args["roughness"],"opacity":args["opacity"],"glow":args["glow"]}), args, "Material"),
-        "duplicate_object" => one(ed, json!({"op":"duplicate","object":args["name"],"position":args["position"]}), args, "Duplicate"),
-        "delete_object" => one(ed, json!({"op":"delete","object":args["name"]}), args, "Delete"),
-        "add_primitive" => one(ed, json!({"op":"add","shape":args["shape"],"name":args["name"],"position":args["position"],"size":args["size"],"rotation":args["rotation"],"color":args["color"],"segments":args["segments"],"rings":args["rings"]}), args, "Primitive"),
-        "add_modifier" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":args["modifier"],"settings":args["settings"]}), args, "Modifier"),
-        "sculpt_mesh" => one(ed, json!({"op":"sculpt","name":args["name"],"position":args["position"],"color":args["color"],"detail":args["detail"],"blend":args["blend"],"shapes":args["shapes"]}), args, "Sculpt"),
-        "texture_object" => one(ed, json!({"op":"texture","object":args["name"],"preset":args["preset"],"base":args["base"],"repeat":args["repeat"],"paint":args["paint"]}), args, "Texture"),
-        "boolean_objects" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["with"],"how":args["how"]}), args, "Boolean"),
-        "edit_faces" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":args["action"],"amount":args["amount"],"far_only":args["far_only"]}), args, "Face edit"),
-        "add_light" => one(ed, json!({"op":"light","name":args["name"],"position":args["position"],"rotation":args["rotation"],"light":args["light"],"color":args["color"],"brightness":args["brightness"],"range":args["range"],"angle":args["angle"]}), args, "Light"),
-        "rename_object" => one(ed, json!({"op":"edit","object":args["name"],"name":args["new_name"]}), args, "Rename"),
-        "set_visibility" => one(ed, json!({"op":"edit","object":args["name"],"visible":args["visible"]}), args, "Visibility"),
-        "set_parent" => one(ed, json!({"op":"attach","object":args["name"],"to":args["parent"],"joint":args["joint"]}), args, "Attach"),
-        "add_effect" => one(ed, json!({"op":"effect","name":args["name"],"position":args["position"],"preset":args["preset"],"layers":args["layers"],"length":args["length"],"scale":args["scale"]}), args, "Effect"),
-        "set_scene_lighting" => one(ed, json!({"op":"lighting","time_of_day":args["time_of_day"],"sun":args["sun"],"shadows":args["shadows"],"baseplate":args["baseplate"]}), args, "Lighting"),
-        "add_text" => one(ed, json!({"op":"text","name":args["name"],"text":args["text"],"position":args["position"],"size":args["size"],"color":args["color"]}), args, "Text"),
-        "move_object" => one(ed, json!({"op":"edit","object":args["name"],"position":args["position"]}), args, "Move"),
-        "rotate_object" => one(ed, json!({"op":"edit","object":args["name"],"rotation":args["rotation"]}), args, "Rotate"),
-        "scale_object" => one(ed, json!({"op":"edit","object":args["name"],"size":args["size"]}), args, "Scale"),
-        "hide_object" => one(ed, json!({"op":"edit","object":args["name"],"visible":false}), args, "Hide"),
-        "show_object" => one(ed, json!({"op":"edit","object":args["name"],"visible":true}), args, "Show"),
-        "apply_bevel" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Bevel","settings":{"width":args["width"],"segs":args["segments"]}}), args, "Bevel"),
-        "apply_subdivision" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Subsurf","settings":{"levels":args["levels"]}}), args, "Subdivision"),
-        "apply_mirror" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Mirror","settings":{"axis":args["axis"]}}), args, "Mirror"),
-        "apply_remesh" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Remesh","settings":{"res":args["resolution"]}}), args, "Remesh"),
-        "apply_smooth" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Smooth","settings":{"factor":args["factor"],"iters":args["iterations"]}}), args, "Smooth"),
-        "set_smooth_shading" => one(ed, json!({"op":"edit","object":args["name"],"smooth":args["smooth"]}), args, "Shading"),
-        "add_pipe" => one(ed, json!({"op":"pipe","name":args["name"],"vertices":args["vertices"],"radius":args["radius"],"segments":args["segments"],"color":args["color"]}), args, "Pipe"),
-        "add_loft" => one(ed, json!({"op":"loft","name":args["name"],"sections":args["sections"],"curved":args["curved"],"color":args["color"]}), args, "Loft"),
-        "add_sweep" => one(ed, json!({"op":"sweep","name":args["name"],"vertices":args["vertices"],"points":args["points"],"closed":args["closed"],"curved":args["curved"],"color":args["color"]}), args, "Sweep"),
-        "add_mesh" => one(ed, json!({"op":"mesh","name":args["name"],"vertices":args["vertices"],"faces":args["faces"],"color":args["color"]}), args, "Mesh"),
-        "add_outline" => one(ed, json!({"op":"outline","name":args["name"],"points":args["points"],"amount":args["thickness"],"position":args["position"],"rotation":args["rotation"],"color":args["color"]}), args, "Outline"),
-        "add_animation" => one(ed, json!({"op":"animate","object":args["name"],"keys":args["keys"],"length":args["length"],"looped":args["looped"]}), args, "Animation"),
-        "add_texture_layer" => one(ed, json!({"op":"texture","object":args["name"],"base":args["base"],"repeat":args["repeat"],"paint":args["paint"]}), args, "Texture layer"),
-        "set_object_color" => one(ed, json!({"op":"edit","object":args["name"],"color":args["color"]}), args, "Color"),
-        "set_object_roughness" => one(ed, json!({"op":"edit","object":args["name"],"roughness":args["roughness"]}), args, "Roughness"),
-        "set_object_metallic" => one(ed, json!({"op":"edit","object":args["name"],"metallic":args["metallic"]}), args, "Metallic"),
-        "set_object_glow" => one(ed, json!({"op":"edit","object":args["name"],"glow":args["glow"]}), args, "Emission"),
-        "set_object_opacity" => one(ed, json!({"op":"edit","object":args["name"],"opacity":args["opacity"]}), args, "Opacity"),
-        "add_array_modifier" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Array","settings":{"count":args["count"],"offset":args["offset"],"relative":args["relative"]}}), args, "Array"),
-        "face_inset" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"inset","amount":args["width"],"depth":args["depth"],"far_only":args["far_only"]}), args, "Face inset"),
-        "face_extrude_individual" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"extrude_individual","amount":args["distance"],"far_only":args["far_only"]}), args, "Individual face extrude"),
-        "face_poke" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"poke","amount":args["offset"]}), args, "Face poke"),
-        "face_fatten" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"fatten","amount":args["distance"],"far_only":args["far_only"]}), args, "Face fatten"),
-        "face_smooth" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"smooth","amount":args["factor"],"segments":args["iterations"]}), args, "Face smooth"),
-        "apply_cast" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Cast","settings":{"factor":args["factor"]}}), args, "Cast"),
-        "apply_skin" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Skin","settings":{"radius":args["radius"],"sides":args["sides"].as_u64().unwrap_or(8),"smooth":args["smooth"].as_u64().unwrap_or(1)}}), args, "Skin"),
-        "apply_simple_deform" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"SimpleDeform","settings":{"kind":args["kind"],"axis":args["axis"],"amount":args["amount"]}}), args, "Simple deform"),
-        "apply_triangulate" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Triangulate"}), args, "Triangulate"),
-        "apply_weld" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Weld","settings":{"dist":args["distance"]}}), args, "Weld"),
-        "face_extrude" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"extrude","amount":args["distance"],"far_only":args["far_only"]}), args, "Face extrude"),
-        "face_bevel" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"bevel","amount":args["width"],"far_only":args["far_only"]}), args, "Face bevel"),
-        "face_subdivide" => one(ed, json!({"op":"faces","object":args["name"],"side":args["side"],"action":"subdivide","far_only":args["far_only"]}), args, "Face subdivide"),
-        "boolean_cut" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["cutter"],"how":"subtract"}), args, "Boolean cut"),
-        "boolean_union" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["with"],"how":"union"}), args, "Boolean union"),
-        "boolean_intersect" => one(ed, json!({"op":"boolean","object":args["object"],"with":args["with"],"how":"intersect"}), args, "Boolean intersect"),
-        "add_solidify" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Solidify","settings":{"thickness":args["thickness"]}}), args, "Solidify"),
-        "add_wireframe" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Wireframe","settings":{"thickness":args["thickness"]}}), args, "Wireframe"),
-        "add_decimate" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Decimate","settings":{"ratio":args["ratio"]}}), args, "Decimate"),
-        "add_displace" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Displace","settings":{"strength":args["strength"],"scale":args["scale"],"seed":args["seed"].as_u64().unwrap_or(1)}}), args, "Displace"),
-        "add_screw" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"Screw","settings":{"steps":args["steps"],"angle":args["angle"].as_f64().unwrap_or(360.0),"height":args["height"].as_f64().unwrap_or(0.0)}}), args, "Screw"),
-        "add_radial_array" => one(ed, json!({"op":"modifier","object":args["name"],"modifier":"RadialArray","settings":{"count":args["count"],"axis":args["axis"],"angle":args["angle"].as_f64().unwrap_or(360.0)}}), args, "Radial array"),
-        "add_lathe" => one(ed, json!({"op":"lathe","name":args["name"],"points":args["profile"],"segments":args["segments"],"color":args["color"]}), args, "Lathe"),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "screenshot" => {
             use std::f32::consts::{FRAC_PI_2 as Q, PI};
@@ -506,30 +119,25 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
         "roblox_car" => Ok(Out::Text(crate::drive::luau(&ed.scene)?)),
         "check_model" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
         "redo" => { ed.redo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
-        "capture_turntable" => {
-            let mut a = args.clone();
-            a["views"] = json!([
-                "front", "front-right", "right", "back-right", "back", "back-left", "left", "front-left",
-                "front-high", "right-high", "back-high", "left-high", "top", "low", "corner", "back corner"
-            ]);
-            run(ed, "look_around", &a)
-        }
         "look_around" => {
             let mut e = craft::double(ed, time(args)?);
+            e.cam.ortho=false;
             let only = match args["object"].as_str() { Some(n) => Some(find(ed, &Some(n.into()))?), None => None };
             let mut l = vec![];
             let mut names = vec![];
             if let (Some(a), Some(b)) = (vec3(args, "from")?, vec3(args, "at")?) {
                 if a.distance(b) < 1e-3 { return Err("from and at are the same place".into()); }
                 craft::aim(&mut e, a, b);
+                route.push(e.cam);
                 l.push(crate::soft::picture(&e.frame(), 960, 600)); names.push("your own view");
             } else {
-                let want: Vec<&str> = match args["views"].as_array() { Some(v) if !v.is_empty() => v.iter().filter_map(Value::as_str).take(16).collect(), _ => vec!["corner", "front", "right", "back corner", "back", "top"] };
+                let want: Vec<&str> = match args["views"].as_array() { Some(v) if !v.is_empty() => v.iter().filter_map(Value::as_str).take(9).collect(), _ => vec!["corner", "front", "right", "back corner", "back", "top"] };
                 let (w, h) = if want.len() == 1 { (960, 600) } else if want.len() < 5 { (560, 420) } else { (480, 360) };
                 for v in want {
                     let v = craft::VIEWS.iter().find(|x| x.0 == v).ok_or_else(|| format!("There is no view called {v}. There are: {}", craft::VIEWS.map(|v| v.0).join(", ")))?;
                     e.cam.view(v.1, v.2); craft::settle(&mut e); craft::frame(&mut e, only);
                     craft::fit(&mut e, only, w as f32 / h as f32, &[v.1]);
+                    route.push(e.cam);
                     l.push(crate::soft::picture(&e.frame(), w, h)); names.push(v.0);
                 }
             }
@@ -546,22 +154,17 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
     }
 }
 
-fn one(ed: &mut Editor, step: Value, args: &Value, label: &str) -> R<Out> {
-    let text = perform(ed, &[step], label)?;
-    glance(ed, args, text)
-}
-
 /// Takes over what a script made, as one step to undo, and shows it.
 pub fn python_now(ed: &mut Editor, m: &crate::py::Made, args: &Value) -> R<Done> {
-    if cfg!(target_os = "android") || cfg!(test) {
+    if cfg!(target_os="android") || cfg!(test) {
         return std::thread::scope(|scope| {
             std::thread::Builder::new().name("model-worker".into()).stack_size(16 << 20)
-                .spawn_scoped(scope, || apply_python(ed, m, args))
+                .spawn_scoped(scope, || apply_python(ed,m,args))
                 .map_err(|_| "Could not start the model worker.")?
-                .join().map_err(|_| "Python model processing stopped. Check the scene before retrying.".to_owned())?
+                .join().map_err(|_| "Python model processing stopped. Check get_scene before retrying.".to_owned())?
         });
     }
-    apply_python(ed, m, args)
+    apply_python(ed,m,args)
 }
 
 fn apply_python(ed: &mut Editor, m: &crate::py::Made, args: &Value) -> R<Done> {
@@ -586,7 +189,7 @@ fn apply_python(ed: &mut Editor, m: &crate::py::Made, args: &Value) -> R<Done> {
     if !m.steps.is_empty() { match perform(ed, &m.steps, "real step") { Ok(s) => t += &format!("\n{s}"), Err(e) => t += &format!("\nThe rest of the script stands, but a step for RuVoai didn't work. {e}") } }
     if moves { ed.enter_anim(); ed.seek(0.0); ed.play = true; } else if was && !ed.anim && ed.mode == Mode::Object { ed.enter_anim(); ed.seek(at); }
     if empty { ed.frame_all(); }
-    if crate::live::ON.load(std::sync::atomic::Ordering::Relaxed) { ed.reveal(&had); }
+    if !crate::files::MOBILE && crate::live::ON.load(std::sync::atomic::Ordering::Relaxed) { ed.reveal(&had); }
     ed.along = None;
     if let Some(s) = m.thing.as_deref().and_then(|n| craft::compare(ed, n).ok()) { t += &format!("\n{s}"); }
     ed.say("AI changed the scene");
@@ -596,11 +199,16 @@ fn apply_python(ed: &mut Editor, m: &crate::py::Made, args: &Value) -> R<Done> {
 /// What was just made, seen from two sides and checked, so an AI needn't ask for either.
 fn glance(ed: &mut Editor, args: &Value, t: String) -> R<Out> {
     if args["look"] == false || ed.scene.objects.is_empty() { return Ok(Out::Text(t)); }
+    if crate::files::MOBILE && (!crate::live::ON.load(std::sync::atomic::Ordering::Relaxed)
+        || ed.scene.objects.len() > 300 || ed.scene.objects.iter().map(|o|o.mesh.faces.len()).sum::<usize>() > 80_000) {
+        return Ok(Out::Text(format!("{t}\nAutomatic preview skipped on mobile. Use look_around for a separate view.")));
+    }
     let mut e = craft::double(ed, if ed.scene.objects.iter().any(|o| o.fx.is_some()) { Some(0.6) } else { None });
     let l: Vec<_> = [craft::VIEWS[4], craft::VIEWS[1]].iter().map(|v| { e.cam.view(v.1, if v.0 == "corner" { 0.32 } else { v.2 }); craft::settle(&mut e); craft::frame(&mut e, None); craft::fit(&mut e, None, 1.2, &[v.1]); crate::soft::picture_at(&e.frame(), 600, 500, false) }).collect();
     let c = craft::check(ed, 1.5);
     let mut bad: Vec<String> = c["floating"].as_array().into_iter().flatten().take(8).map(|f| format!("{} floats{}", f["objects"].as_array().map(|o| o.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")).unwrap_or_default(), if f["gap"].is_number() { format!(", {} from {}", f["gap"], f["nearest"].as_str().unwrap_or("")) } else { String::new() })).collect();
     bad.extend(c["problems"].as_array().into_iter().flatten().take(8).map(|p| format!("{} {}", p["object"].as_str().unwrap_or(""), p["problem"].as_str().unwrap_or(""))));
+    if c["complete"]==false {bad.insert(0,"Partial check. Connectivity is unverified. Run check_model before editing parts".to_owned());}
     let bad = if bad.is_empty() { "No floating parts or holes.".into() } else { format!("Check: {}.", bad.join("; ")) };
     Ok(Out::Pic(format!("{t}\n{bad}\nThe picture shows the whole scene now from the corner and the right."), jpeg_of(&craft::sheet(&l, 2), 1210)?))
 }
@@ -778,6 +386,9 @@ pub fn film(mut e: Editor, s: Shoot) -> R<Done> {
             let from = if r > 1e-3 && s > 1e-3 { let (p, q) = (u.y.atan2(u.x), v.y.atan2(v.x)); let mut d = q - p; let t = std::f32::consts::TAU; d -= (d / t).round() * t; let (g, r) = (p + d * k, r + (s - r) * k); Vec3::new(g.cos() * r, g.sin() * r, u.z + (v.z - u.z) * k) } else { u.lerp(v, k) };
             craft::aim(&mut e, at + from, at); }
         if s.orbit != 0.0 { let d = e.cam.dist; let at = e.cam.target; e.cam = turn; let (y, p) = (turn.yaw + (s.orbit * i as f32 / n as f32).to_radians(), turn.pitch); e.cam.view(y, p); craft::settle(&mut e); e.cam.dist = d; e.cam.target = at; }
+        if s.cam.is_none() && s.orbit==0.0 && s.chase.is_none() {
+            crate::scenes::sample(&mut e.cam,&e.scene.shots,(s.from+t)*crate::anim::FPS);
+        }
         let still = e.cam;
         e.cam.target += gone;
         let p = crate::soft::picture_at(&e.frame(), s.size.0, s.size.1, false);
@@ -1027,6 +638,13 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
             put(ed, "Text", m, None, &s)
         }
         "mesh" => {
+            if let Some(text) = s.text.as_deref().filter(|_|s.vertices.is_empty() && s.faces.is_empty()) {
+                if text.len()>2_000_000 {return Err("Import larger geometry from a GLB".into());}
+                let mut objects=crate::io::buffer_geometry(text.as_bytes(),"Mesh")?;
+                let mesh=Arc::unwrap_or_clone(objects.remove(0).mesh);
+                if mesh.pos.len()>100_000 {return Err("Use at most 100,000 vertices per build step".into());}
+                return put(ed,"Mesh",mesh,None,&s);
+            }
             let n = s.vertices.len();
             if n < 3 || n > 100_000 || s.faces.is_empty() || s.faces.len() > 200_000 { return Err("a mesh needs 3 to 100,000 vertices and 1 to 200,000 faces".into()); }
             let mut m = Mesh::default();
@@ -1347,10 +965,6 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
             let n = ed.toast.len();
             let ok = match s.action.as_deref() {
                 Some("extrude") => ed.run(Op::Extrude { dist: amt }),
-                Some("extrude_individual") => ed.run(Op::ExtrudeEach { dist: amt }),
-                Some("poke") => ed.run(Op::Poke { off: amt }),
-                Some("fatten") => ed.run(Op::Fatten { d: amt }),
-                Some("smooth") => ed.run(Op::Smooth { f: amt.clamp(0.0, 1.0), n: s.segments.unwrap_or(3).clamp(1, 100) }),
                 Some("scale") => {
                     if amt <= 0.0 { return Err("amount, the scale, must be above 0".into()); }
                     let v = ed.esel.verts();
@@ -1360,7 +974,7 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
                     for i in &v { let p = &mut k.pos[*i as usize]; *p = c + (*p - c) * amt; }
                     true
                 }
-                Some("inset") => ed.run(Op::Inset { w: amt.max(0.0), depth: s.depth.unwrap_or(0.0).clamp(-1e4, 1e4), each: false }),
+                Some("inset") => ed.run(Op::Inset { w: amt.max(0.0), depth: 0.0, each: false }),
                 Some("bevel") => ed.run(Op::Bevel { w: amt.max(0.0), segs: 3, profile: 0.5 }),
                 Some("subdivide") => { if f.len() > 50_000 { return Err("that object is already very detailed".into()); } ed.run(Op::Subdivide { n: 1, smooth: 0.0 }) }
                 Some("delete") => { ed.delete_elems(ops::SelMode::Face); true }
@@ -1421,11 +1035,11 @@ fn describe(ed: &Editor) -> String {
         more(o, json!({
             "name": o.name, "position": r(o.pos + o.quat() * ((a + b) * 0.5 * o.scale)), "rotation": r(o.rot * (180.0 / std::f32::consts::PI)), "size": r((b - a) * o.scale.abs()),
             "color": hex([c[0], c[1], c[2]]), "texture": o.mats.first().and_then(|m| m.tex.as_ref()).map(|t| &t.name),
-            "shape": o.prim.map(|p| format!("{p:?}")), "modifiers": o.mods.iter().map(|m| &m.m).collect::<Vec<_>>(), "faces": o.mesh.faces.len(), "visible": o.visible, "selected": ed.sel.contains(&o.id), "has_bones": o.skin.is_some(),
+            "shape": o.prim.map(|p| format!("{p:?}")), "modifiers": o.mods.iter().map(|m| &m.m).collect::<Vec<_>>(), "triangles":o.mesh.tri_count(), "faces": o.mesh.faces.len(), "visible": o.visible, "selected": ed.sel.contains(&o.id), "has_bones": o.skin.is_some(),
         }))
     }).collect();
     let k = scene.sky;
-    json!({ "object_count": scene.objects.len(), "lighting": { "time_of_day": k.time, "sun": k.sun, "shadows": k.shadows, "baseplate": k.base }, "animation": { "length": scene.clip.length as f64 / 60.0, "looped": scene.clip.looped }, "sounds": scene.sounds.iter().map(|s| json!({ "name": s.name, "length": s.length, "looped": s.looped, "plays": s.plays, "layers": s.layers.iter().map(|l| &l.name).collect::<Vec<_>>() })).collect::<Vec<_>>(), "references": scene.refs.iter().map(|r| json!({ "name": r.name, "seconds": r.frames.len() as f32 * r.every })).collect::<Vec<_>>(), "objects": l }).to_string()
+    json!({ "project_language":scene.language.title(), "tool_guidance":"Python uses python (bpy, real, mathutils subset). Rhai uses script. Auto accepts both. If Python fails use build with small step batches.", "camera":"Fly your named cube using look_around with from and at as [x,y,z], Z up, or views for a tour. Your camera is independent of the user.", "three_js":"build op mesh accepts BufferGeometry.toJSON as a JSON string in text (Y up). Native vertices/faces use Z up.", "roblox_export": {"budget":20000,"source_triangles_before_modifiers":scene.objects.iter().filter(|o|o.visible).map(|o|o.mesh.tri_count()).sum::<usize>(),"organization":"Use build edit steps to name parts Vehicle/Chassis/Door. Slash paths create nested Roblox Models, keep world transforms and anchor parts. Use GLB for visual meshes."}, "object_count": scene.objects.len(), "lighting": { "time_of_day": k.time, "sun": k.sun, "shadows": k.shadows, "baseplate": k.base }, "animation": { "length": scene.clip.length as f64 / 60.0, "looped": scene.clip.looped }, "sounds": scene.sounds.iter().map(|s| json!({ "name": s.name, "length": s.length, "looped": s.looped, "plays": s.plays, "layers": s.layers.iter().map(|l| &l.name).collect::<Vec<_>>() })).collect::<Vec<_>>(), "references": scene.refs.iter().map(|r| json!({ "name": r.name, "seconds": r.frames.len() as f32 * r.every })).collect::<Vec<_>>(), "objects": l }).to_string()
 }
 
 pub fn jpeg(i: &egui::ColorImage) -> R<String> { jpeg_of(i, 1100) }
@@ -1522,7 +1136,7 @@ mod t {
         for bad in [json!({ "op": "outline", "points": [[0, 0], [1, 1], [1, 0], [0, 1]] }), json!({ "op": "lathe", "points": [[-1, 0], [1, 1]] }), json!({ "op": "pipe", "vertices": [[0, 0, 0]] })] { assert!(go(&mut e, json!([bad])).is_err()); }
     }
     #[test]
-    fn effects_can_be_made_and_tuned() {
+    fn studio_effects_can_be_made_and_tuned() {
         let mut e = Editor::new(Scene::default());
         go(&mut e, json!([
             { "op": "effect", "preset": "Fire", "name": "Torch", "position": [0, 0, 2], "scale": 0.5, "layers": [{ "name": "Smoke", "remove": true }, { "name": "flames", "rate": 90, "colors": ["#80FFFF", "#2080FF", "#1020A0"] }] },
