@@ -441,11 +441,11 @@ pub fn worker(folder: String) -> bool {
     let _ = fs::write(&phase, "reading the saved scene and Python script");
     let input = match fs::File::open(dir.join("in")) {
         Ok(file) => file,
-        Err(_) => return false;
+        Err(_) => return false,
     };
     let (code, scene): (String, Scene) = match serde_json::from_reader(BufReader::new(input)) {
         Ok(job) => job,
-        Err(_) => return false;
+        Err(_) => return false,
     };
     let _ = fs::write(&phase, "Python interpreter startup and script execution");
     let result = thread::Builder::new().name("python-engine".into()).stack_size(96 << 20)
