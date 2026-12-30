@@ -148,6 +148,20 @@ await new Promise((ok) => setTimeout(ok, 1500));
 await app(key, (q, w) => w.send(JSON.stringify({ id: q.id, ok: true, text: "back" })));
 assert.equal((await late).content[0].text, "back");
 
+// Replacing the app must release calls owned by the old socket without
+// interfering with calls handled by the replacement socket.
+let sawOldRequest;
+const oldRequestSeen = new Promise((resolve) => { sawOldRequest = resolve; });
+await app(key, (q) => { if (q.tool === "get_scene") sawOldRequest(); });
+const stranded = c.callTool({ name: "get_scene", arguments: { old: true } });
+await oldRequestSeen;
+await app(key, (q, w) => {
+  if (q.tool !== "connect") w.send(JSON.stringify({ id: q.id, ok: true, text: "replacement socket" }));
+});
+const strandedReply = await stranded;
+assert.ok(strandedReply.isError && strandedReply.content[0].text.includes("closed or lost its connection"));
+assert.equal((await c.callTool({ name: "get_scene", arguments: { fresh: true } })).content[0].text, "replacement socket");
+
 await assert.rejects(c.callTool({ name: "format_disk", arguments: {} }));
 for (const [path, init, want] of [["/mcp/short", { method: "POST" }, 404], ["/app", {}, 404], [`/mcp/${key}`, {}, 405], [`/mcp/${key}`, { method: "POST", body: "{" }, 400], ["/", {}, 200]]) assert.equal((await fetch(base + path, init)).status, want, path);
 console.log("All MCP checks passed");
