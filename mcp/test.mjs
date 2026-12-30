@@ -19,6 +19,8 @@ r = await c.callTool({ name: "get_scene", arguments: {} });
 assert.ok(r.isError && r.content[0].text.includes("isn't connected"));
 
 const w = await app(key, (q, w) => w.send(JSON.stringify({ id: q.id, ok: true, text: `${q.tool}:${JSON.stringify(q.args)}`, image: q.tool === "screenshot" ? "AAAA" : null })));
+r = await c.callTool({ name: "scenes", arguments: { action: "list" } });
+assert.equal(r.content[0].text, 'scenes:{"action":"list"}');
 r = await c.callTool({ name: "build", arguments: { steps: [{ op: "add" }] } });
 assert.equal(r.content[0].text, 'build:{"steps":[{"op":"add"}]}');
 r = await c.callTool({ name: "screenshot", arguments: {} });
