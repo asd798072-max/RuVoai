@@ -72,7 +72,7 @@ const step = {
   properties: {
     op: {
       type: "string",
-      enum: ["mesh", "outline", "lathe", "pipe", "add", "text", "edit", "faces", "modifier", "boolean", "duplicate", "delete", "sculpt", "loft", "sweep", "along", "scatter", "texture", "effect", "rig", "act", "attach", "animate", "motion", "follow", "car", "drive", "light", "lighting"],
+      enum: ["mesh", "outline", "lathe", "pipe", "add", "text", "edit", "faces", "modifier", "boolean", "duplicate", "delete", "sculpt", "loft", "sweep", "along", "scatter", "texture", "uv", "effect", "rig", "act", "attach", "animate", "motion", "follow", "car", "drive", "light", "lighting"],
       description:
         "mesh: your own vertices and faces, the main way to build. outline: draw a flat outline with points and give it thickness, for walls, blades, panels and logos. " +
         "lathe: spin a profile around the up axis, for vases, wheels, barrels and columns. pipe: a round tube along a path of vertices, for cables, limbs, handles and branches. " +
@@ -372,6 +372,13 @@ export const TOOLS = [
     title: "Animate an object",
     description: "Create real object keyframes in the scene timeline. Key values are relative to the object's rest pose. Supports translation, rotation around its joint, scale, easing and looping. The animation is undoable as one operation.",
     inputSchema: { type: "object", required: ["object", "keys"], properties: { object: nameOf("Object to animate."), keys: step.properties.keys, looped: step.properties.looped, joint: step.properties.joint }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: "uv",
+    title: "Unwrap mesh UVs",
+    description: "Generate UV coordinates for an existing mesh using box projection, smart angle-based chart packing, or spherical projection. Smart unwrap separates charts by face angle and packs them with a configurable margin.",
+    inputSchema: { type: "object", required: ["object"], properties: { object: nameOf("Mesh object to unwrap."), action: { type: "string", enum: ["Box", "Smart", "Round"], default: "Smart" }, amount: num("For Smart: chart angle threshold in degrees, 1 to 89."), offset: num("For Smart: normalized chart margin, 0 to 0.25."), repeat: num("For Box: projection scale."), face: yes("For Round: use spherical projection.") }, additionalProperties: false },
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
