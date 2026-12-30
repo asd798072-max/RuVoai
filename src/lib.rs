@@ -527,7 +527,7 @@ impl App {
                 );
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.python_code.trim().is_empty() && !self.media.busy(), primary_button("Run Python")).clicked() { send = true; }
+                    if ui.add_enabled(!self.python_code.trim().is_empty() && !self.media.busy(), egui::Button::new("Run Python")).clicked() { send = true; }
                     if self.media.busy() { ui.label("Python is working…"); }
                 });
             });
