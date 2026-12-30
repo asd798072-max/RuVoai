@@ -37,6 +37,7 @@ public final class MainActivity extends Activity {
         reportModifiedAt = report.exists() ? report.lastModified() : 0L;
         collectPreviousExit(report);
         Core.init(getApplicationContext(), new File(getFilesDir(), "settings").getPath(), projects.getPath(), scratch.getPath());
+        Core.attach(getApplicationContext());
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         if (Build.VERSION.SDK_INT >= 28) {
             WindowManager.LayoutParams lp = getWindow().getAttributes();

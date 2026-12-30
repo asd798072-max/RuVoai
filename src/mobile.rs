@@ -198,7 +198,7 @@ fn os_stills(p: &str, d: &str, most: i32, fps: f32, side: i32) -> f32 {
 #[cfg(target_os = "android")]
 mod android {
     use super::*;
-    use jni::{objects::{JClass, JObject, JString}, sys::{jfloat, jint, jstring}, JNIEnv};
+    use jni::{objects::{JClass, JObject, JString, JValue}, sys::{jfloat, jint, jstring}, JNIEnv, JavaVM};
     use std::ffi::{c_char, c_int, CString};
     #[link(name = "EGL")] extern "C" { fn eglGetProcAddress(n: *const c_char) -> *const c_void; }
     #[link(name = "log")] extern "C" { fn __android_log_write(p: c_int, tag: *const c_char, s: *const c_char) -> c_int; }
@@ -223,6 +223,7 @@ mod android {
         }
     }
     pub static CORE: std::sync::OnceLock<jni::objects::GlobalRef> = std::sync::OnceLock::new();
+    static JVM: std::sync::OnceLock<JavaVM> = std::sync::OnceLock::new();
     fn st(env: &mut JNIEnv, s: &JString) -> String { env.get_string(s).map(|s| s.into()).unwrap_or_default() }
 
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_init(mut env: JNIEnv, me: JClass, ctx: JObject, set: JString, docs: JString, tmp: JString) {
@@ -231,6 +232,7 @@ mod android {
             let d = [&set, &docs, &tmp].map(|s| PathBuf::from(st(&mut env, s)));
             ONCE.call_once(|| {
                 if let Ok(c) = env.new_global_ref(&me) { let _ = CORE.set(c); }
+                if let Ok(vm) = env.get_java_vm() { let _ = JVM.set(vm); }
                 std::panic::set_hook(Box::new(|i| log(&i.to_string())));
                 files::set_dirs(d);
                 let g = env.new_global_ref(ctx).unwrap();
@@ -259,7 +261,25 @@ mod android {
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_work(_: JNIEnv, _: JClass) -> jni::sys::jboolean { guarded("Core.work", || work() as u8) }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_frame(_: JNIEnv, _: JClass) -> jint { guarded("Core.frame", frame) }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_ask(env: JNIEnv, _: JClass) -> jstring { guarded("Core.ask", || next_ask().and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())) }
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_interpret(mut env: JNIEnv, _: JClass, folder: JString) -> jni::sys::jboolean {
+        guarded("Core.interpret", || {
+            let folder = st(&mut env, &folder);
+            crate::py::worker(folder) as u8
+        })
+    }
+    pub(super) fn python_job(folder: &std::path::Path) -> bool {
+        let Some(vm) = JVM.get() else { return false };
+        let Ok(mut env) = vm.attach_current_thread() else { return false };
+        let Ok(path) = env.new_string(folder.to_string_lossy().as_ref()) else { return false };
+        let object: JObject = path.into();
+        env.call_static_method("app/real/studio/Core", "pythonJob", "(Ljava/lang/String;)Z", &[JValue::Object(&object)])
+            .and_then(|value| value.z())
+            .unwrap_or(false)
+    }
 }
+
+#[cfg(target_os = "android")]
+pub fn python_job(folder: &std::path::Path) -> bool { android::python_job(folder) }
 
 #[cfg(target_os = "ios")]
 mod ios {

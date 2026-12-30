@@ -14,6 +14,51 @@ final class Core {
     static native boolean work();
     static native int frame();
     static native String ask();
+    static native boolean interpret(String folder);
+
+    private static volatile android.content.Context application;
+    static void attach(android.content.Context context) { application = context.getApplicationContext(); }
+
+    /** Synchronously asks the isolated :python process to run one saved job. */
+    static boolean pythonJob(String folder) {
+        final android.content.Context context = application;
+        if (context == null) return false;
+        final java.util.concurrent.CountDownLatch connected = new java.util.concurrent.CountDownLatch(1);
+        final android.os.IBinder[] endpoint = new android.os.IBinder[1];
+        android.content.ServiceConnection link = new android.content.ServiceConnection() {
+            @Override public void onServiceConnected(android.content.ComponentName name, android.os.IBinder service) {
+                endpoint[0] = service;
+                connected.countDown();
+            }
+            @Override public void onServiceDisconnected(android.content.ComponentName name) { }
+        };
+        android.content.Intent intent = new android.content.Intent(context, PythonService.class);
+        boolean bound = false;
+        try {
+            bound = context.bindService(intent, link, android.content.Context.BIND_AUTO_CREATE);
+            if (!bound || !connected.await(20, java.util.concurrent.TimeUnit.SECONDS)) return false;
+            android.os.Parcel data = android.os.Parcel.obtain();
+            android.os.Parcel reply = android.os.Parcel.obtain();
+            try {
+                data.writeInterfaceToken("app.real.studio.Python");
+                data.writeString(folder);
+                if (!endpoint[0].transact(android.os.IBinder.FIRST_CALL_TRANSACTION, data, reply, 0)) return false;
+                reply.readException();
+                return reply.readInt() != 0;
+            } finally {
+                data.recycle();
+                reply.recycle();
+            }
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return false;
+        } catch (android.os.RemoteException | RuntimeException e) {
+            android.util.Log.e("RuVoai", "Isolated Python worker stopped", e);
+            return false;
+        } finally {
+            if (bound) try { context.unbindService(link); } catch (IllegalArgumentException ignored) { }
+        }
+    }
 
     /** Pictures out of a video only the phone can read. Leaves 0.jpg, 1.jpg and so on in dir and returns the seconds between them, or 0. */
     static float stills(String path, String dir, int most, float fps, int side) {

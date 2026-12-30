@@ -14,6 +14,7 @@ const LONGEST: u64 = 60;
 const FILES: [(&str, &str); 7] = [("base", include_str!("py/base.py")), ("mathutils", include_str!("py/mathutils.py")), ("bmesh", include_str!("py/bmesh.py")), ("bpy", include_str!("py/bpy.py")), ("bpy_ops", include_str!("py/bpy_ops.py")), ("real", include_str!("py/real.py")), ("end", include_str!("py/end.py"))];
 
 /// What a script left behind.
+#[derive(Serialize, Deserialize)]
 pub struct Made { pub objects: Vec<Object>, pub gone: Vec<u64>, pub steps: Vec<Value>, pub said: String, pub active: Option<u64>, pub length: Option<u32>, pub sky: Option<crate::light::Sky>, /** The scene it started from. */ pub from: Vec<Object>, /** What the script looked up the measurements of. */ pub thing: Option<String> }
 
 #[derive(Default)]
@@ -344,6 +345,13 @@ pub fn run(code: String, scene: Scene) -> mpsc::Receiver<R<Made>> {
     rx
 }
 fn work(code: &str, scene: Scene) -> R<Made> {
+    #[cfg(target_os = "android")]
+    { remote(code, scene) }
+    #[cfg(not(target_os = "android"))]
+    { work_local(code, scene) }
+}
+
+fn work_local(code: &str, scene: Scene) -> R<Made> {
     if code.len() > 400_000 { return Err("the script is too long".into()); }
     let from = scene.objects.clone();
     let sky = scene.sky;
@@ -358,7 +366,6 @@ fn work(code: &str, scene: Scene) -> R<Made> {
         let run = |src: &str, name: &str, scope: &vm::scope::Scope| vm.run_string(scope.clone(), src, name);
         let base = vm.new_scope_with_builtins();
         for (name, src) in FILES {
-            // While working on these files, a test can take them as they are now.
             #[cfg(test)] let src = std::env::var("REAL_PY").ok().and_then(|d| std::fs::read_to_string(format!("{d}/{name}.py")).ok()).unwrap_or(src.into());
             #[cfg(test)] let src = src.as_str();
             base.globals.set_item(format!("SRC_{name}").as_str(), vm.ctx.new_str(src).into(), vm).map_err(|e| wrong(vm, e, ""))?;
@@ -378,6 +385,92 @@ fn work(code: &str, scene: Scene) -> R<Made> {
     let out = d.out.take().ok_or("the script ended before it was finished")?;
     collect(out, d, from, sky)
 }
+
+#[cfg(target_os = "android")]
+fn remote(code: &str, mut scene: Scene) -> R<Made> {
+    use std::{fs, io::{BufReader, BufWriter, Write}};
+    if code.len() > 400_000 { return Err("the script is too long".into()); }
+    // Python does not use audio, references, or vehicle metadata. Keep every object and
+    // its complete mesh, but avoid copying unrelated large assets into the worker process.
+    scene.refs.clear();
+    scene.sounds.clear();
+    scene.clips.clear();
+    scene.car = None;
+    let dir = crate::files::scratch(&format!("python-{}", crate::scene::new_id())).ok_or("could not create a Python work folder")?;
+    fs::create_dir_all(&dir).map_err(|e| format!("could not create Python work folder: {e}"))?;
+    let input = dir.join("in");
+    let partial = dir.join("in.partial");
+    {
+        let file = fs::File::create(&partial).map_err(|e| e.to_string())?;
+        let mut out = BufWriter::new(file);
+        serde_json::to_writer(&mut out, &(code, scene)).map_err(|e| format!("could not prepare Python job: {e}"))?;
+        out.flush().map_err(|e| e.to_string())?;
+        out.get_ref().sync_all().map_err(|e| e.to_string())?;
+    }
+    fs::rename(&partial, &input).map_err(|e| format!("could not publish Python job: {e}"))?;
+
+    // A dead worker is restarted once. The script only edits a private scene copy, so
+    // retrying before a complete result exists cannot duplicate edits in the live scene.
+    let _ = crate::mobile::python_job(&dir);
+    if !dir.join("out").is_file() {
+        let phase = fs::read_to_string(dir.join("phase")).unwrap_or_else(|_| "worker startup".into());
+        let _ = fs::remove_file(dir.join("out.partial"));
+        let _ = fs::remove_file(dir.join("phase"));
+        let _ = crate::mobile::python_job(&dir);
+        if !dir.join("out").is_file() {
+            let detail = fs::read_to_string(dir.join("phase")).unwrap_or(phase);
+            let message = format!("Python worker stopped during {detail}. RuVoai stayed open; the unfinished scene was not applied. The worker was restarted once.");
+            crate::files::report(&message);
+            let _ = fs::remove_dir_all(&dir);
+            return Err(message);
+        }
+    }
+
+    let result = fs::File::open(dir.join("out"))
+        .map_err(|e| format!("Python worker did not return a result: {e}"))
+        .and_then(|file| serde_json::from_reader::<_, R<Made>>(BufReader::new(file)).map_err(|e| format!("Python worker returned an unreadable result: {e}")))?;
+    let _ = fs::remove_dir_all(&dir);
+    result
+}
+
+#[cfg(target_os = "android")]
+pub fn worker(folder: String) -> bool {
+    use std::{fs, io::{BufReader, BufWriter, Write}, path::PathBuf, thread};
+    let dir = PathBuf::from(folder);
+    let phase = dir.join("phase");
+    let _ = fs::write(&phase, "reading the saved scene and Python script");
+    let input = match fs::File::open(dir.join("in")) {
+        Ok(file) => file,
+        Err(e) => { crate::files::report(&format!("Python worker could not open its job: {e}")); return false; }
+    };
+    let (code, scene): (String, Scene) = match serde_json::from_reader(BufReader::new(input)) {
+        Ok(job) => job,
+        Err(e) => { crate::files::report(&format!("Python worker could not read its job: {e}")); return false; }
+    };
+    let _ = fs::write(&phase, "Python interpreter startup and script execution");
+    let result = thread::Builder::new().name("python-engine".into()).stack_size(96 << 20)
+        .spawn(move || work_local(&code, scene))
+        .ok()
+        .and_then(|thread| thread.join().ok())
+        .unwrap_or_else(|| Err("Python worker thread stopped unexpectedly. The live scene was not changed.".into()));
+    let _ = fs::write(&phase, "writing the complete scene result");
+    let partial = dir.join("out.partial");
+    let output = (|| -> Result<(), String> {
+        let file = fs::File::create(&partial).map_err(|e| e.to_string())?;
+        let mut out = BufWriter::new(file);
+        serde_json::to_writer(&mut out, &result).map_err(|e| e.to_string())?;
+        out.flush().map_err(|e| e.to_string())?;
+        out.get_ref().sync_all().map_err(|e| e.to_string())?;
+        drop(out);
+        fs::rename(&partial, dir.join("out")).map_err(|e| e.to_string())
+    })();
+    if let Err(e) = output {
+        crate::files::report(&format!("Python worker could not save its result: {e}"));
+        return false;
+    }
+    true
+}
+
 /// What went wrong and in which line, without the insides of RuForma Studio.
 fn wrong(vm: &VirtualMachine, e: PyBaseExceptionRef, code: &str) -> String {
     let mut s = String::new();
