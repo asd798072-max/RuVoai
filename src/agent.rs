@@ -71,10 +71,14 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
         "snap_settings" => {
             let enabled = args["enabled"].as_bool().ok_or("enabled must be true or false")?;
             let vertices = args["vertices"].as_bool().unwrap_or(false);
+            let edges = args["edges"].as_bool().unwrap_or(false);
+            let faces = args["faces"].as_bool().unwrap_or(false);
             let step = args["step"].as_f64().unwrap_or(ed.snap_step as f64) as f32;
             if !step.is_finite() || !(0.0001..=10000.0).contains(&step) { return Err("step must be from 0.0001 to 10000 scene units".into()); }
             ed.snap = enabled;
             ed.snap_vert = enabled && vertices;
+            ed.snap_edge = enabled && edges;
+            ed.snap_face = enabled && faces;
             ed.snap_step = step;
             Ok(Out::Text(format!("Snapping {}. Grid increment: {}. Vertex snapping: {}.", if enabled {"enabled"} else {"disabled"}, step, if ed.snap_vert {"on"} else {"off"})))
         }
