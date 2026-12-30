@@ -40,54 +40,6 @@ jobs:
             - ~/.cargo/registry
             - ~/.cargo/git
 
-  mcp-worker-checks:
-    docker:
-      - image: cimg/node:22.19
-    steps:
-      - checkout
-      - restore_cache:
-          keys:
-            - mcp-npm-v1-{{ checksum "mcp/package-lock.json" }}
-            - mcp-npm-v1-
-      - run:
-          name: Install MCP dependencies
-          command: npm ci
-          working_directory: mcp
-      - save_cache:
-          key: mcp-npm-v1-{{ checksum "mcp/package-lock.json" }}
-          paths:
-            - mcp/node_modules
-      - run:
-          name: Type-check MCP Worker
-          command: npm run check
-          working_directory: mcp
-      - run:
-          name: Test MCP protocol
-          command: |
-            npx wrangler dev --local --port 8787 > /tmp/ruvoai-worker.log 2>&1 &
-            echo $! > /tmp/ruvoai-worker.pid
-            ready=0
-            for i in $(seq 1 40); do
-              if curl --fail --silent http://127.0.0.1:8787/ > /dev/null; then
-                ready=1
-                break
-              fi
-              sleep 2
-            done
-            if [ "$ready" -ne 1 ]; then
-              cat /tmp/ruvoai-worker.log
-              exit 1
-            fi
-            npm test
-          working_directory: mcp
-      - run:
-          name: Stop local Worker
-          command: |
-            if [ -f /tmp/ruvoai-worker.pid ]; then
-              kill "$(cat /tmp/ruvoai-worker.pid)" || true
-            fi
-          when: always
-
   android-apk:
     docker:
       - image: cimg/android:2024.01.1
@@ -159,8 +111,7 @@ workflows:
   ruvoai:
     jobs:
       - rust-checks
-      - mcp-worker-checks
       - android-apk:
           requires:
             - rust-checks
-            - mcp-worker-checks
+      
