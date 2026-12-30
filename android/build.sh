@@ -4,7 +4,7 @@
 #   BUILD_TOOLS   .../build-tools/35.0.0
 #   NDK           .../ndk/<version>
 #   ABIS          "arm64-v8a" by default; also armeabi-v7a, x86_64
-#   KEYSTORE, KEYSTORE_PASS   signing key; a throwaway one is made if not given
+#   KEYSTORE, KEYSTORE_PASS   optional signing key; a temporary debug key is generated if absent
 set -euo pipefail
 cd "$(dirname "$0")/.."
 out=$PWD/target/apk; mkdir -p "$out"; rm -rf "$out/stage" "$out/classes" "$out/dex"; mkdir -p "$out/stage" "$out/classes" "$out/dex"
@@ -30,9 +30,18 @@ cp "$out/dex/classes.dex" "$out/stage/"; (cd "$out/stage" && zip -qr "$out/raw.a
 "$BUILD_TOOLS/zipalign" -f -p 4 "$out/raw.apk" "$out/aligned.apk"
 if [ "${UNSIGNED_ONLY:-0}" = 1 ]; then exit 0; fi
 if [ -z "${KEYSTORE:-}" ]; then
-  KEYSTORE=$out/debug.keystore; KEYSTORE_PASS=android
-  [ -f "$KEYSTORE" ] || keytool -genkeypair -keystore "$KEYSTORE" -storepass android -keypass android -alias real -dname "CN=RuVoai debug" -keyalg RSA -keysize 2048 -validity 10000 >/dev/null 2>&1
+  KEYSTORE=$out/debug.keystore
+  KEYSTORE_PASS=android
+  if [ ! -f "$KEYSTORE" ]; then
+    keytool -genkeypair -noprompt \
+      -keystore "$KEYSTORE" \
+      -storepass "$KEYSTORE_PASS" -keypass "$KEYSTORE_PASS" \
+      -alias ruvoai \
+      -dname "CN=RuVoai Debug" \
+      -keyalg RSA -keysize 2048 -validity 1 >/dev/null
+  fi
 fi
+: "${KEYSTORE_PASS:?KEYSTORE_PASS must be set when KEYSTORE is provided}"
 export KEYSTORE_PASS
 "$BUILD_TOOLS/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KEYSTORE_PASS --out target/ruvoai.apk "$out/aligned.apk"
 "$BUILD_TOOLS/apksigner" verify target/ruvoai.apk && ls -la target/ruvoai.apk
