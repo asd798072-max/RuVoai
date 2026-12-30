@@ -14,14 +14,14 @@ The application includes mesh editing and modifiers, organic sculpt brushes, pro
 
 ## AI integration (MCP)
 
-RuVoai includes an MCP bridge implementation:
+RuVoai connects to the independent [RuCore-MCP](https://github.com/asd798072-max/RuCore-MCP) gateway:
 
-- The Rust application connects outward to an MCP Worker over a secure WebSocket.
-- The Worker exposes the project tools to compatible AI clients.
+- The Rust application connects outward to the RuCore-MCP Worker over a secure WebSocket.
+- RuCore-MCP exposes the project tools to compatible AI clients and relays approved requests.
 - The application asks for approval before executing a newly connected AI's requests.
-- The AI can inspect and modify the open 3D scene through the tool dispatcher.
+- The AI can inspect and modify the open 3D scene through RuVoai's Rust tool dispatcher.
 
-The Worker implementation and deployment guide are in [mcp/](mcp/). A Worker must be deployed to an account you control and configured in the app before an external AI can connect. Keep the generated connection link private: it grants access to the currently open project.
+The default Worker host is `rucore-mcp.asd798072.workers.dev`. The old `mcp/` folder is retained as historical source only and is not the production deployment. Keep the generated connection link private: it grants access to the currently open project.
 
 ## Upstream attribution and license
 
