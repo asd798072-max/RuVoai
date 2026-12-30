@@ -285,7 +285,7 @@ impl Panels {
                 }
             }
         } else {
-            ui.label(RichText::new("No skeleton on this mesh. Use the AI Rig tool to create a bone hierarchy and bind the skin.").color(DIM).small().wrap());
+            ui.add(Label::new(RichText::new("No skeleton on this mesh. Use the AI Rig tool to create a bone hierarchy and bind the skin.").color(DIM).small()).wrap());
         }
         head(ui, "UV Mapping");
         let uv_faces = o.mesh.faces.len();
