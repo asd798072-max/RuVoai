@@ -31,7 +31,7 @@ export default {
 } satisfies ExportedHandler<Env>;
 
 export class Room extends DurableObject<Env> {
-  private waiting = new Map<string, (r: Reply) => void>();
+  private waiting = new Map<string, { ws: WebSocket; end: (r: Reply) => void }>();
   private arrivals = new Set<() => void>();
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -142,7 +142,7 @@ export class Room extends DurableObject<Env> {
     return new Promise((done) => {
       const end = (r: Reply) => { clearTimeout(t); this.waiting.delete(id); done(r); };
       const t = setTimeout(() => end({ ok: false, text: "RuVoai didn't answer in time. Its window may be minimized or busy. The change may still go through, so check the scene before trying again." }), WAIT);
-      this.waiting.set(id, end);
+      this.waiting.set(id, { ws, end });
       try {
         // A file goes first, in pieces that each make sense as base64.
         if (typeof file === "string") for (let i = 0; i < file.length; i += 600_000) ws.send(JSON.stringify({ id, part: file.slice(i, i + 600_000) }));
@@ -152,14 +152,23 @@ export class Room extends DurableObject<Env> {
     });
   }
 
-  webSocketMessage(_ws: WebSocket, data: string | ArrayBuffer) {
+  webSocketMessage(ws: WebSocket, data: string | ArrayBuffer) {
     if (typeof data !== "string") return;
-    try { const r = JSON.parse(data); this.waiting.get(r.id)?.({ ok: r.ok === true, text: String(r.text ?? ""), image: typeof r.image === "string" ? r.image : undefined }); } catch { /* not ours */ }
+    try {
+      const r = JSON.parse(data);
+      const pending = this.waiting.get(r.id);
+      if (pending?.ws === ws) pending.end({ ok: r.ok === true, text: String(r.text ?? ""), image: typeof r.image === "string" ? r.image : undefined });
+    } catch { /* not ours */ }
   }
   webSocketClose(ws: WebSocket) {
-    if (this.ctx.getWebSockets().some((w) => w !== ws && w.readyState === WebSocket.OPEN)) return;
-    void this.ctx.storage.put("left", Date.now());
-    for (const end of [...this.waiting.values()]) end({ ok: false, text: "RuVoai was closed or lost its connection." });
+    // Resolve only requests sent through this socket. A replacement app may
+    // already be connected and handling its own requests.
+    for (const pending of [...this.waiting.values()]) {
+      if (pending.ws === ws) pending.end({ ok: false, text: "RuVoai was closed or lost its connection." });
+    }
+    if (!this.ctx.getWebSockets().some((w) => w !== ws && w.readyState === WebSocket.OPEN)) {
+      void this.ctx.storage.put("left", Date.now());
+    }
   }
   webSocketError(ws: WebSocket) { this.webSocketClose(ws); }
 }
