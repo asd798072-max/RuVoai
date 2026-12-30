@@ -42,7 +42,7 @@ jobs:
 
   mcp-worker-checks:
     docker:
-      - image: cimg/node:22.13
+      - image: cimg/node:22.19
     steps:
       - checkout
       - restore_cache:
