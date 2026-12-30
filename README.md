@@ -31,3 +31,7 @@ The Worker implementation and deployment guide are in [mcp/](mcp/). A Worker mus
 - RuVoai-specific changes are documented in the commit history.
 
 See [LICENSE](LICENSE).
+
+## Sculpt workflow validation
+
+The sculpt workspace exposes the full brush set, symmetry, adjustable radius and strength, mask inversion and clearing, and mesh-density readouts. Clearing a mask invalidates the viewport cache immediately; mesh topology changes clear stale mask data. Rust tests cover mask inversion and cache revision updates.
