@@ -20,6 +20,7 @@
         </activity>
         <receiver android:name="app.real.studio.UpdateReceiver" android:exported="false" />
         <service android:name="app.real.studio.PythonService" android:exported="false" android:process=":python" />
+        <service android:name="app.real.studio.AiService" android:exported="false" android:process=":ai" />
         <service android:name="app.real.studio.Stay" android:exported="false" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" android:value="Lets an AI the user connected keep building their 3D model" />
         </service>
