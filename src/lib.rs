@@ -1182,7 +1182,7 @@ impl App {
             if custom {
                 ui.label("1. Sign in to Cloudflare and connect your GitHub account.");
                 ui.hyperlink_to("Deploy on Cloudflare","https://deploy.workers.cloudflare.com/?url=https://github.com/asd798072-max/RuVoai/tree/main/mcp");
-                ui.label("2. If importing manually, choose app-build-1.0.13 and set the root directory to mcp. Keep both Durable Object bindings.");
+                ui.label("2. If importing manually, use the main branch and set the root directory to mcp. Keep the ROOMS Durable Object binding.");
                 ui.label("3. Paste the deployed workers.dev URL below and switch server. Copy the new private MCP link into your AI.");
                 ui.hyperlink_to("Worker source and setup guide","https://github.com/asd798072-max/RuVoai/tree/main/mcp");
                 ui.add(TextEdit::singleline(&mut address).hint_text("https://my-studio.account.workers.dev").desired_width(f32::INFINITY).margin(vec2(8.,7.)));
