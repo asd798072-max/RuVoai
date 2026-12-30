@@ -399,9 +399,38 @@ impl Panels {
     }
 
     fn sculpt(&mut self, ui: &mut Ui, ed: &mut Editor, act: &mut Option<C>) {
+        head(ui, "Brush library");
+        ui.horizontal_wrapped(|ui| {
+            for brush in Brush::ALL {
+                let name = match brush {
+                    Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay",
+                    Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Crease => "Crease",
+                    Brush::Smooth => "Smooth", Brush::Elastic => "Elastic", Brush::Flatten => "Flatten",
+                    Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask",
+                };
+                let tip = match brush {
+                    Brush::Draw => "Push the surface along its normals.",
+                    Brush::Sharp => "Create narrow, crisp sculptural definition.",
+                    Brush::Clay => "Build broad volumes with a clay-like falloff.",
+                    Brush::Layer => "Build a more even layer beneath the brush.",
+                    Brush::Inflate => "Expand the surface along its vertex normals.",
+                    Brush::Crease => "Press a narrow groove into the surface.",
+                    Brush::Smooth => "Relax the surface while protecting open boundaries.",
+                    Brush::Elastic => "Gently relax vertex spacing while preserving form.",
+                    Brush::Flatten => "Flatten the surface toward the brush plane.",
+                    Brush::Scrape => "Scrape raised areas toward a plane.",
+                    Brush::Pinch => "Pull nearby surface points together.",
+                    Brush::Grab => "Move a region while preserving its local shape.",
+                    Brush::Mask => "Paint a protected region that other brushes avoid.",
+                };
+                if ui.selectable_label(ed.brush == brush, name).on_hover_text(tip).clicked() {
+                    ed.brush = brush;
+                }
+            }
+        });
         head(ui, match ed.brush { Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay", Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Crease => "Crease", Brush::Smooth => "Smooth", Brush::Elastic => "Elastic", Brush::Flatten => "Flatten", Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask" });
         slide(ui, "Size", &mut ed.brush_r, 0.02..=3.0);
-        slide(ui, "Strength", &mut ed.brush_s, 0.02..=1.0);
+        slide(ui, "Strength", &mut ed.brush_s, 0.02..=4.0);
         ui.checkbox(&mut ed.sym, "Mirror across X");
         ui.add_space(4.0);
         ui.add(Label::new(RichText::new("Hold Ctrl to push in, Shift to smooth. Drag outside the model to look around.").color(DIM)).wrap());
