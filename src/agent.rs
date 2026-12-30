@@ -1107,6 +1107,15 @@ mod dedicated_workflow_tests {
         assert!(material.is_ok(), "dedicated texture tool must apply a real material: {}", material.err().unwrap_or_default());
         assert!(ed.scene.objects[0].mats.iter().any(|m| m.tex.is_some()), "material texture must be stored on the object");
 
+        let uv = run(&mut ed, "uv", &json!({
+            "object": "Character",
+            "action": "Smart",
+            "amount": 66.0,
+            "offset": 0.02
+        }));
+        assert!(uv.is_ok(), "dedicated UV tool must unwrap the mesh: {}", uv.err().unwrap_or_default());
+        assert!(ed.scene.objects[0].mesh.faces.iter().all(|f| f.uv.len() == f.v.len()), "every face corner must receive UV coordinates");
+
         let rig = run(&mut ed, "rig", &json!({
             "object": "Character",
             "bones": [
