@@ -36,6 +36,56 @@ Real sizes: a storey is 2.8 to 3.2 m, a door 2.05 by 0.9, a sill at 0.9, a stair
 5. Use the texture op for brick, plaster, wood and tiles, with repeat set to the real size.
 6. Inside, if it can be seen: floors, skirting, stairs, furniture, a lamp that glows.
 Put repeated parts such as tiles and bricks into one mesh with bmesh or real.join.`,
+  face: `Human face modeling
+Treat the face as anatomy, not a collection of primitive decorations. Work at a consistent real-world scale and keep a saved blockout before detail.
+1. Establish cranial mass, jaw angle, chin projection, cheekbones, brow ridge and forehead as one readable silhouette. Compare front, profile and three-quarter views. The face must read correctly without eyes or materials.
+2. Build eye sockets into the brow and cheek transition. Place eyeballs symmetrically but do not force identical eyelids: upper lids overlap the globe, lower lids support it, and both follow the eyeball curvature. Add inner and outer canthi, tear duct, lid margin and a shallow upper-lid crease.
+3. Model each eye as layered geometry: sclera, limbal boundary, iris with radial color variation, pupil, corneal dome and restrained catchlights. Keep the pupil aligned with gaze. Avoid flat disks floating in front of the eyeball.
+4. Shape the nose from bridge, radix, tip, alar wings, columella and recessed nostrils. Blend the wings into the cheeks; check the underside and profile.
+5. Shape the mouth region before adding lips: philtrum, upper and lower muzzle planes, mouth opening and chin pad. Make upper and lower lips separate curved volumes with a clear border and corner transitions. If teeth are visible, make a coherent dental arch rather than a flat white strip.
+6. Build ears with helix, antihelix, concha, tragus and lobe. Their angle and height must match the head in side and front views.
+7. Add brows, lashes and hair only after the underlying forms work. Use grouped strands with flow and taper, not a solid helmet or a painted eyebrow.
+8. Use clean, evenly spaced topology around eyelids, nostrils and lips. Keep supporting loops close to creases, avoid poles at corners, and test expressions or jaw movement before microdetail.
+9. Materials: skin has broad subtle color variation and roughness variation; lips are slightly smoother; eyes are glossy but not mirror-like; cornea catches light without obscuring iris detail. Use soft neutral lighting and inspect close-ups.
+10. Quality gate: inspect front, profile, three-quarter, top-down and close-up. Check symmetry, intersections, open seams, flipped normals, shading pinches and eye gaze. Fix silhouette and anatomy before pores or wrinkles.`,
+  eyes: `Detailed realistic eye construction
+Build eyes as a complete anatomical assembly embedded in the head. Never represent a realistic eye as a painted dot or a single sphere.
+1. Create the socket first: brow ridge above, cheek support below, inner corner near the nose and outer corner following the eye line. The socket must visibly recess into the face.
+2. Fit a spherical eyeball into the socket. The visible opening should expose only the needed portion of the globe; do not let the eyeball float outside the lids.
+3. Add a sclera with a slightly warm off-white material, not pure white. Add a thin limbal ring at the iris boundary, then an iris surface with radial fibers, subtle crypts and a darker outer ring. Keep variation fine and directional.
+4. Place a dark pupil centered on the actual gaze direction. The pupil must sit behind the corneal surface. Keep left and right gaze vectors consistent unless an intentional expression requires otherwise.
+5. Add a shallow transparent corneal dome over iris and pupil. Its highlight should come from scene lighting; avoid oversized white highlight spheres. If transparent materials are limited, use a subtle glossy dome and one restrained catchlight.
+6. Form upper and lower eyelids as curved strips that wrap the globe. The upper lid is fuller and overlaps more of the iris; the lower lid has a softer rim. Add inner and outer canthi, a small tear duct and a crease above the upper lid.
+7. Add a waterline and subtle tear meniscus only if the renderer can show it cleanly. Add lashes as fine tapered curves along the upper lid, sparse on the lower lid. Brows follow the brow bone with grouped hair direction.
+8. Test blinking and gaze by posing lids and eyeballs independently. Check the eye from front, side and three-quarter views; confirm both eyes share a believable focal target.
+9. Keep topology dense only where curvature needs it. Use smooth shading, clean loops around the lid opening and no intersecting eyelid surfaces. Inspect reflections under neutral studio lighting.`,
+  sculpt: `Professional sculpt workflow
+Use sculpting to establish form and anatomy, not to hide weak topology or proportions.
+1. Start with a clean, sufficiently subdivided base mesh. Save a duplicate before remeshing or destructive edits. Increase resolution only when the current surface cannot hold the feature you are sculpting.
+2. Work in passes: primary masses, secondary planes and folds, then tertiary pores and fine marks. Do not add microdetail until silhouette and proportions pass inspection.
+3. Use Draw and Clay for primary volume, Inflate for controlled fullness, Crease for deliberate folds, Sharp for narrow definition, Flatten and Scrape for planes, Pinch for tightening forms, Grab for silhouette edits, Smooth for cleanup and Mask to protect regions.
+4. Use symmetry for the initial anatomy and turn it off for natural asymmetry. Keep brush radius proportional to the feature. Use low strength for eyelids, lips, fingers and other small forms.
+5. Protect boundaries and thin features when smoothing. Do not smooth across eyelid rims, nostril openings, lip seams or garment edges. Avoid repeated smoothing that shrinks the whole form.
+6. Inspect silhouette from front, side and three-quarter after each major pass. Use a grazing light to reveal lumps and pinching.
+7. Separate distinct materials and parts when they need independent movement: eyeballs, teeth, tongue, hair shells, clothing and accessories.
+8. Before finishing, inspect non-manifold edges, holes, self-intersections, stretched polygons and uneven density. Retopologize deforming areas before rigging.`,
+  topology: `Production mesh topology and cleanup
+1. Choose topology for the final use: evenly spaced quads for deforming characters, support loops around hard edges, and controlled triangulation only where it cannot distort.
+2. Keep edge flow around eyes, mouth, shoulders, elbows, wrists, hips, knees and fingers. Loops should follow the shape and deformation, not merely create a dense grid.
+3. Use Mirror while building symmetrical forms, then apply or preserve it according to the editing workflow. Check the center seam for doubled or unwelded vertices.
+4. Use bevels and support loops for hard-surface edges; avoid excessive bevel segments on tiny details. Keep consistent widths and avoid overlapping bevels.
+5. Inspect face orientation, normals, boundary edges, loose vertices, duplicate points, zero-area faces and self-intersections. Repair only after making a backup.
+6. Unwrap UVs with seams hidden in natural boundaries. Keep texel density consistent across adjacent parts; avoid stretching around eyes, lips, fingers and curved surfaces.
+7. Test subdivision at the intended level. Look for pinching, poles at high-curvature corners, uneven highlights and silhouette shrinkage.
+8. For rigged characters, test extreme but plausible poses before adding final materials. Fix deformation topology at the joint rather than hiding it with clothing.`,
+  materials: `Realistic material and skin look development
+1. Match material response before adding texture. Use roughness to control highlight width, metallic only for actual metals, and restrained specular response for skin and fabric.
+2. Skin needs broad low-frequency color variation, subtle roughness breakup and very fine pore detail. Avoid uniform high-contrast noise, which makes skin look damaged or synthetic.
+3. Keep lips slightly smoother than surrounding skin; eye sclera warm off-white; iris detailed; cornea glossy; hair highlights narrow and directional; cloth roughness depends on weave.
+4. Use separate material regions for skin, lips, wetline, eyes, teeth, nails, hair and garments. Avoid material boundaries cutting across visible anatomy.
+5. Use soft key light, gentle fill and a rim light. Inspect under neutral lighting before dramatic color grading; strong colored light can hide bad geometry.
+6. Use texture scale based on real dimensions. Pores must remain much smaller than wrinkles and facial folds. Keep bump amplitude subtle.
+7. Validate from close-up and full-body distance. A material that looks good close up may become noisy at normal viewing distance.`,
   human: `Realistic human characters
 Start with real proportions. Call real.proportions('person') and use the measurements as a guide, then establish the full-body silhouette in front, side and three-quarter views before detailing. Build a believable anatomy pass first: rib cage, pelvis, spine, shoulders, neck, upper/lower arms, hands, thighs, knees, calves and feet. Avoid mannequin-like cylinders; each transition needs anatomical volume and clean silhouette changes.
 1. Head blockout: build the cranium, jaw, cheekbones, brow ridge, chin and neck as a coherent head form. Check the head from front, profile and three-quarter views. The jaw must transition naturally into the neck; do not leave a sphere sitting on a neck.
