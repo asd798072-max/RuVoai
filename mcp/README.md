@@ -46,6 +46,8 @@ Then ask for something, such as "build a small house in RuVoai and check how it 
 
 ## Tools
 
+The MCP server currently exposes **124 individual tools** through `tools/list`. The table below is a short guide to the main workflows; several rows group many focused tools (for example, separate inspection, transform, modifier, and face-edit commands), so it is not the full tool count.
+
 | Tool | What it does |
 |---|---|
 | `get_scene` | Lists the objects with their position, size, color and modifiers |
