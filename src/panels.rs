@@ -263,6 +263,30 @@ impl Panels {
         head(ui, "Surface");
         ui.horizontal(|ui| { if btn(ui, "Shade smooth").clicked() { *act = Some(C::Smooth); } if btn(ui, "Shade flat").clicked() { *act = Some(C::Flat); } });
         if slide(ui, "Smooth angle", &mut o.smooth_angle, 0.0..=180.0) { ch = Some("Smooth Angle"); }
+        head(ui, "Rig & Skin");
+        if let Some(skin) = &o.skin {
+            let weighted = skin.weights.iter().filter(|(_, w)| w.iter().any(|v| *v > 0.0)).count();
+            ui.label(RichText::new(format!("{} bones · {} weighted vertices", skin.bones.len(), weighted)).color(DIM).small());
+            for (i, bone) in skin.bones.iter().enumerate() {
+                let name = ed.scene.get(bone.id).map(|x| x.name.as_str()).unwrap_or("Missing bone");
+                let parent = bone.up.map(|p| format!(" · parent {}", skin.bones.get(p as usize).and_then(|b| ed.scene.get(b.id)).map(|x| x.name.as_str()).unwrap_or("Unknown")));
+                ui.label(RichText::new(format!("{}  {}", name, parent.unwrap_or_default())).small().color(TEXT));
+                if i >= 23 {
+                    ui.label(RichText::new(format!("… and {} more", skin.bones.len() - i - 1)).color(DIM).small());
+                    break;
+                }
+            }
+            if btn(ui, "Recalculate Skin Weights").on_hover_text("Rebuild vertex influences from the current mesh and bone layout").clicked() {
+                if let Some(skin) = o.skin.as_mut() {
+                    let skin = std::sync::Arc::make_mut(skin);
+                    skin.weights.clear();
+                    skin.weights = skin.weigh(&o.mesh);
+                    ch = Some("Recalculate Skin Weights");
+                }
+            }
+        } else {
+            ui.label(RichText::new("No skeleton on this mesh. Use the AI Rig tool to create a bone hierarchy and bind the skin.").color(DIM).small().wrap());
+        }
         head(ui, "UV Mapping");
         let uv_faces = o.mesh.faces.len();
         let uv_ready = o.mesh.faces.iter().filter(|f| f.uv.len() == f.v.len()).count();
