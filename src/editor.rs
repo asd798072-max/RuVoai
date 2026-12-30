@@ -505,9 +505,9 @@ impl Editor {
                 }
             }
             if self.snap_edge {
-                let mut edges: Vec<(u32, u32)> = o.mesh.edges().collect();
-                edges.extend(o.mesh.loose.iter().map(|e| (e[0], e[1])));
-                for (ia, ib) in edges {
+                let mut edges: Vec<[u32; 2]> = o.mesh.edges();
+                edges.extend(o.mesh.loose.iter().copied());
+                for [ia, ib] in edges {
                     if skip.contains(&ia) || skip.contains(&ib) { continue; }
                     let (Some(a), Some(b)) = (o.mesh.pos.get(ia as usize), o.mesh.pos.get(ib as usize)) else { continue };
                     let (pa, pb) = (m.transform_point3(*a), m.transform_point3(*b));
