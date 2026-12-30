@@ -35,6 +35,8 @@ impl Media {
     pub fn filming(&self) -> bool { self.jobs.iter().any(|j| j.film) }
     pub fn busy(&self) -> bool { !self.jobs.is_empty() }
     pub fn wait(&mut self, id: String, rx: Receiver<Result<Done, String>>, film: bool) { self.jobs.push(Job { id: Some(id), rx, at: Instant::now(), film }); }
+    /// Stores work started from the user's local Python editor, without an MCP reply ID.
+    pub fn wait_local(&mut self, rx: Receiver<Result<Done, String>>) { self.jobs.push(Job { id: None, rx, at: Instant::now(), film: false }); }
     pub fn check(&mut self) -> Result<(String, Option<String>), String> {
         if let Some(r) = self.late.take() { return r; }
         if self.filming() { return Err("Still filming. Ask again with check in about 20 seconds.".into()); }

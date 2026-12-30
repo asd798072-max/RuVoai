@@ -126,6 +126,8 @@ struct App {
     away: Away,
     /// The last AI turned away. It isn't asked about again for a moment.
     refused: (String, f64),
+    python_open: bool,
+    python_code: String,
 }
 
 /// Phones get a layout made for thumbs, upright or on their side. Tablets and computers are bigger than this either way.
@@ -162,7 +164,7 @@ impl App {
     fn new(ctx: &Context, files: Vec<PathBuf>, skip: bool) -> Self {
         let logo = Self::look(ctx);
         let set = Settings::load();
-        let a = App { road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fps: Default::default(), fx: Some(Fx::Boot), add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0) };
+        let a = App { road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fps: Default::default(), fx: Some(Fx::Boot), add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), python_open: false, python_code: String::new() };
         a.send_songs();
         a
     }
@@ -487,12 +489,60 @@ impl App {
             if act.is_some() || r.response.clicked_elsewhere() || ctx.input(|i| i.key_pressed(Key::Escape)) { self.add_at = None; }
         }
         self.sun_window(ctx);
+        self.python_window(ctx);
         self.media.windows(ctx, &mut self.ed, self.view_rect, phone);
         self.sheets(ctx, now, &mut act);
         if let Some(c) = act {
             self.fx = Some(match c { C::Search | C::AddMenu | C::Export | C::Link | C::Keys => Fx::Open, C::Tab | C::Sculpt | C::ObjMode => Fx::Toggle, _ => Fx::Click });
             self.run(c, ctx, now);
         }
+    }
+
+
+    /// A small Blender-style Python console for creating and editing scene objects.
+    fn python_window(&mut self, ctx: &Context) {
+        let r = self.view_rect;
+        Area::new(Id::new("python_runner_button")).order(Order::Foreground)
+            .anchor(Align2::RIGHT_BOTTOM, vec2(-12.0, -58.0))
+            .show(ctx, |ui| {
+                if primary(ui, "Python") { self.python_open = true; }
+            });
+        if !self.python_open { return; }
+        let mut open = true;
+        let mut send = false;
+        Window::new(RichText::new("Python").font(bold(16.0)))
+            .collapsible(false).resizable(true)
+            .default_size([if is_phone(ctx) { 300.0 } else { 520.0 }, 340.0])
+            .constrain_to(ctx.screen_rect().shrink(6.0))
+            .open(&mut open).show(ctx, |ui| {
+                ui.label("Write Python code to create or modify the current 3D scene.");
+                ui.add_space(6.0);
+                ui.add_sized(
+                    vec2(ui.available_width(), (ui.available_height() - 48.0).max(120.0)),
+                    TextEdit::multiline(&mut self.python_code)
+                        .font(egui::TextStyle::Monospace)
+                        .desired_width(f32::INFINITY)
+                        .desired_rows(12)
+                        .hint_text("import bpy\\nbpy.ops.mesh.primitive_cube_add()")
+                );
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.python_code.trim().is_empty() && !self.media.busy(), primary_button("Run Python")).clicked() { send = true; }
+                    if self.media.busy() { ui.label("Python is working…"); }
+                });
+            });
+        if send {
+            let code = std::mem::take(&mut self.python_code);
+            self.python_open = false;
+            match agent::run(&mut self.ed, "python", &serde_json::json!({ "code": code, "look": true })) {
+                Ok(agent::Out::Later(rx)) => self.media.wait_local(rx),
+                Ok(_) => self.ed.err("Python did not return a runnable task.".into()),
+                Err(e) => self.ed.err(e),
+            }
+        } else {
+            self.python_open = open;
+        }
+        let _ = r;
     }
 
     fn sun_window(&mut self, ctx: &Context) {
