@@ -1074,6 +1074,47 @@ fn half(i: &egui::ColorImage) -> egui::ColorImage {
 }
 
 #[cfg(test)]
+mod dedicated_workflow_tests {
+    use super::*;
+
+    #[test]
+    fn dedicated_texture_rig_and_animation_tools_reach_real_engines() {
+        let mut ed = Editor::new(Scene::default());
+        run(&mut ed, "build", &json!({
+            "steps": [{ "op": "add", "shape": "Cube", "name": "Character", "size": [1, 1, 2] }],
+            "look": false
+        })).unwrap();
+
+        let material = run(&mut ed, "texture", &json!({
+            "object": "Character",
+            "preset": "Leather",
+            "roughness": 0.72
+        }));
+        assert!(material.is_ok(), "dedicated texture tool must apply a real material: {material:?}");
+        assert!(ed.scene.objects[0].mats.iter().any(|m| m.tex.is_some()), "material texture must be stored on the object");
+
+        let rig = run(&mut ed, "rig", &json!({
+            "object": "Character",
+            "bones": [
+                { "name": "Root", "from": [0, 0, 0], "to": [0, 0, 1] },
+                { "name": "Head", "from": [0, 0, 1], "to": [0, 0, 2], "parent": "Root" }
+            ]
+        }));
+        assert!(rig.is_ok(), "dedicated rig tool must create skin and bones: {rig:?}");
+        assert!(ed.scene.objects[0].skin.is_some(), "rig must attach a real skin");
+
+        let animation = run(&mut ed, "animate", &json!({
+            "object": "Character",
+            "looped": true,
+            "keys": [{ "time": 0 }, { "time": 1, "turn": [0, 15, 0] }]
+        }));
+        assert!(animation.is_ok(), "dedicated animate tool must create keyframes: {animation:?}");
+        assert_eq!(ed.scene.objects[0].keys.len(), 2);
+        assert!(ed.anim, "animation tool should enter the timeline preview");
+    }
+}
+
+#[cfg(test)]
 mod sculpt_tool_tests {
     use super::*;
 
