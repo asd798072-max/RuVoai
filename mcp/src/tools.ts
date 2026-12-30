@@ -375,6 +375,34 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
+    name: "act",
+    title: "Create a character action",
+    description: "Generate a rig-aware character or creature action with grounded foot contacts and coordinated body motion. Supports idle, walk, run, trot, jump, fly, swim, wave and roar. Use a rigged object and provide distance for grounded travel.",
+    inputSchema: { type: "object", required: ["object", "act"], properties: { object: nameOf("Rigged character or creature root object."), act: step.properties.act, start: step.properties.start, end: step.properties.end, times: step.properties.times, amount: step.properties.amount, distance: step.properties.distance, direction: step.properties.direction }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: "motion",
+    title: "Apply procedural motion",
+    description: "Create a procedural animation such as spin, bob, sway, swing, pulse, shake, bounce, wave, pop-in, drop-in or fade-out. Motion becomes actual timeline keyframes and can be previewed or edited.",
+    inputSchema: { type: "object", required: ["object", "motion"], properties: { object: nameOf("Object to animate."), motion: step.properties.motion, axis: step.properties.axis, times: step.properties.times, offset: step.properties.offset, start: step.properties.start, end: step.properties.end, joint: step.properties.joint, amount: step.properties.amount }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: "effect",
+    title: "Create a particle effect",
+    description: "Create or edit a layered particle effect such as fire, smoke, sparks, rain, snow, magic or a portal. Each layer has real emission, lifetime, motion, color, opacity and size settings.",
+    inputSchema: { type: "object", properties: { object: nameOf("Existing effect to edit; leave out to create one."), preset: step.properties.preset, layers: step.properties.layers, length: step.properties.length, position: step.properties.position, rotation: step.properties.rotation, size: step.properties.size }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: "lighting",
+    title: "Set scene lighting",
+    description: "Adjust the scene's sun strength, time of day, shadows and baseplate. Use it to establish neutral modeling light or a deliberate environment mood.",
+    inputSchema: { type: "object", properties: { time_of_day: step.properties.time_of_day, sun: step.properties.sun, shadows: step.properties.shadows, baseplate: step.properties.baseplate }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  },
+  {
     name: "build",
     title: "Build",
     description:
