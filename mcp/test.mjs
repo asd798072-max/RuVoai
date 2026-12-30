@@ -11,7 +11,7 @@ const connect = async (k) => { const c = new Client({ name: "test", version: "1"
 const app = (k, onAsk) => new Promise((ok, no) => { const w = new WebSocket(`${base.replace("http", "ws")}/app`, { headers: { Authorization: `Bearer ${k}` } }); w.on("open", () => ok(w)); w.on("error", no); w.on("message", (m) => { if (String(m) !== "pong") onAsk(JSON.parse(m), w); }); });
 
 const c = await connect(key);
-assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ["send_to_imo", "scenes", "get_scene", "python", "how_to", "proportions", "blueprint", "sculpt", "build", "screenshot", "look_around", "script", "check_model", "roblox_car", "find_sounds", "sound", "record_video", "add_reference", "see_reference", "library", "undo", "redo"]);
+assert.deepEqual((await c.listTools()).tools.map((t) => t.name), ["send_to_imo", "scenes", "get_scene", "python", "how_to", "proportions", "blueprint", "sculpt", "rig", "texture", "animate", "build", "screenshot", "look_around", "script", "check_model", "roblox_car", "find_sounds", "sound", "record_video", "add_reference", "see_reference", "library", "undo", "redo"]);
 let r = await c.callTool({ name: "how_to", arguments: { topic: "vehicle" } });
 assert.ok(!r.isError && r.content[0].text.includes("wheelbase"));
 assert.ok((await c.callTool({ name: "how_to", arguments: { topic: "nope" } })).isError);
@@ -25,6 +25,14 @@ r = await c.callTool({ name: "sculpt", arguments: { shapes: [{ form: "Ball", how
 assert.equal(r.content[0].text, 'sculpt:{"shapes":[{"form":"Ball","how":"Add","at":[0,0,1],"size":[2,2,2]}]}');
 r = await c.callTool({ name: "build", arguments: { steps: [{ op: "add" }] } });
 assert.equal(r.content[0].text, 'build:{"steps":[{"op":"add"}]}');
+for (const [name, args] of [
+  ["rig", { object: "Character", bones: [{ name: "Root", from: [0, 0, 0], to: [0, 0, 1] }] }],
+  ["texture", { object: "Character", preset: "Leather" }],
+  ["animate", { object: "Character", keys: [{ time: 0 }, { time: 1, turn: [0, 20, 0] }] }],
+]) {
+  r = await c.callTool({ name, arguments: args });
+  assert.equal(r.content[0].text, name + ":" + JSON.stringify(args));
+}
 r = await c.callTool({ name: "screenshot", arguments: {} });
 assert.equal(r.content[0].type, "image");
 await Promise.all(Array.from({ length: 20 }, async (_, i) => assert.equal((await c.callTool({ name: "get_scene", arguments: { i } })).content[0].text, `get_scene:{"i":${i}}`)));
