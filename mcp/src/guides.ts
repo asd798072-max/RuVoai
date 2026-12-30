@@ -99,6 +99,41 @@ Start with real proportions. Call real.proportions('person') and use the measure
 9. Clothing: make garments as their own shells with thickness, seams, hems, collars, cuffs, folds at joints and believable material roughness. Keep skin and clothing separate so the rig can deform them correctly.
 10. Finish: use clean topology around eyes, mouth, shoulders, elbows, knees and fingers; inspect for intersections, holes and pinching. Create a named skeleton with clavicles, upper/lower arms, hands, fingers, spine, neck, head, thighs, shins, feet and toes. Weight the mesh, pose it, and inspect deformation at shoulders, elbows, wrists, hips and knees. Take front, profile, three-quarter and close-up screenshots. Fix visible defects before adding more microdetail.
 Build in passes: silhouette and proportions, facial planes, eye and mouth assemblies, hair and clothing, materials, then microdetail. Do not spend time on pores while the anatomy or eye placement is still wrong.`,
+  rigging: `Character rigging and deformation
+1. Build the skeleton from the pelvis outward: root, pelvis, spine chain, chest, neck, head, clavicles, upper arms, forearms, hands, fingers, thighs, shins, feet and toes.
+2. Keep every child bone connected to its parent at the actual joint. Name bones consistently and use left/right suffixes.
+3. Place joints inside the mesh, not on its surface. The shoulder sits inside the shoulder mass; elbows and knees follow their hinge direction.
+4. Weight the mesh so nearby connected bones share influence smoothly. Keep unrelated limbs from pulling each other across the torso.
+5. Test a neutral pose first, then shoulder raise, elbow bend, wrist turn, hip flex, knee bend and ankle rotation. Inspect the silhouette and volume at each joint.
+6. Correct topology and weights where the mesh collapses, pinches or stretches. Do not hide bad deformation with oversized clothing.
+7. Keep clothing and accessories separate when they need independent weights or rigid attachment. Share the body rig where appropriate.
+8. Save a rest pose and test both mirrored and asymmetric poses before animation.`,
+  animation: `Animation and timeline workflow
+1. Start from a clean rest pose and decide the action's timing before adding keys. Use a consistent frame rate and keep the clip length deliberate.
+2. Block the major poses first: contact, passing, extreme and recovery. Use stepped or linear timing while the motion is being designed.
+3. Add secondary motion only after the main body reads clearly: head follow-through, hands, feet, cloth and accessories.
+4. Rotate limbs around real joints. Keep feet planted during contact and avoid sliding by matching root travel to stride length.
+5. Use ease-in/ease-out for natural acceleration. Reserve sharp cuts and holds for intentional beats.
+6. For loops, compare the first and last pose and velocity. Make the cycle close without a visible pop.
+7. Inspect from front, side and three-quarter views. Check ground contact, intersections, balance and silhouette.
+8. Add sound cues after timing is stable, then render a short preview and inspect the whole clip.`,
+  uv: `UV mapping and texture workflow
+1. Apply or account for object scale before unwrapping. Keep the model's real proportions and avoid accidental non-uniform texture stretch.
+2. Put seams along hidden edges, underside boundaries, garment seams and natural material transitions. Avoid placing seams across the center of a face or other focal surface.
+3. Unwrap separate material islands logically. Keep texel density consistent between parts that appear together.
+4. Rotate and pack islands with a clear margin. Avoid overlaps unless mirrored texture reuse is intentional.
+5. Inspect a checker pattern from close-up and normal viewing distance. Correct stretched areas around curved forms, joints and narrow features.
+6. Use procedural patterns for broad material identity, then add restrained color and roughness variation. Keep bump scale appropriate to real-world size.
+7. Test under neutral lighting before approving the material. Metallic response belongs on metal, not skin, rubber or ordinary fabric.`,
+  studio: `Studio scene and workspace workflow
+1. Keep the scene organized with clear object names and logical collections for body, details, materials, rig, lights and cameras.
+2. Separate modeling, sculpting, material, rigging and animation tasks into focused workspaces while preserving one shared scene.
+3. Use the outliner to select and isolate objects; hide helpers and references without deleting them.
+4. Keep transforms intentional. Set origins and pivots at useful joints or mechanical hinges before rigging and animation.
+5. Use snapping and consistent increments for hard-surface alignment. Use local axes for parts built in their own orientation.
+6. Save camera views for front, side, three-quarter and detail inspection. Use neutral lighting to judge geometry and materials.
+7. Keep a clean undo history and save checkpoints before destructive remesh, topology replacement or large script runs.
+8. Before delivery, check missing references, invalid meshes, loose geometry, material assignments, rig deformation and animation playback.`,
   creature: `Animals and non-human creatures
 Use the sculpt op for the body, not python: one sculpt of 40 to 90 shapes at detail 150 to 180 where the device can handle it. For a human character, read the human guide instead.
 1. Measure first: heads tall for a person, shoulder height and body length for an animal. Draw the skeleton in your mind, then lay muscles over it: ribcage, belly tucked up behind it, hips, shoulder blades, thigh, a thin shin, the heel high off the ground on dogs, cats and horses.
