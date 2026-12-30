@@ -1078,6 +1078,8 @@ mod t {
     fn picking_and_modes() {
         let mut e = ed();
         let size = Vec2::new(800., 600.);
+        e.frame_all();
+        while e.cam.tick(0.1) {}
         e.sel.clear();
         e.click_object(size * 0.5, size, false);
         assert_eq!(e.sel.len(), 1);
