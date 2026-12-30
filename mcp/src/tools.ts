@@ -273,6 +273,37 @@ export const TOOLS = [
     }
   },
   {
+    name: "scenes",
+    title: "Camera scene sequence",
+    description: "List, create, play or clear the camera shots saved in the current project. Use list first; set replaces the complete sequence. Frames run at 60 fps, up to frame 7200. Each shot needs a distinct frame, eye and target coordinates, and a field of view from 10 to 110 degrees.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        action: { type: "string", enum: ["list", "set", "play", "clear"], default: "list" },
+        shots: {
+          type: "array",
+          maxItems: 100,
+          description: "For set: camera shots in the scene's Z-up coordinates.",
+          items: {
+            type: "object",
+            required: ["frame", "eye", "target", "fov"],
+            additionalProperties: false,
+            properties: {
+              frame: { type: "integer", minimum: 0, maximum: 7200 },
+              eye: vec("Camera position [x, y, z]."),
+              target: vec("Point the camera looks at [x, y, z]."),
+              fov: { type: "number", minimum: 10, maximum: 110, description: "Lens field of view in degrees." },
+              cut: yes("Switch instantly instead of gliding from the previous shot."),
+              name: { type: "string", maxLength: 40, description: "Optional shot name." }
+            }
+          }
+        }
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
     name: "get_scene",
     title: "Read the scene",
     description: "List every object in the open RuVoai project with its name, position, rotation, size, color, modifiers and face count.",
