@@ -1,5 +1,5 @@
 //! Side panel: outliner, properties, and the "adjust last operation" card.
-use crate::{cmds::*, editor::*, modifiers::*, prims::*, scene::*, sculpt::Brush, theme::*};
+use crate::{cmds::*, editor::*, modifiers::*, ops, prims::*, scene::*, sculpt::Brush, theme::*};
 use egui::{self, *};
 use egui_phosphor::regular as ph;
 use glam::Vec3;
@@ -263,6 +263,28 @@ impl Panels {
         head(ui, "Surface");
         ui.horizontal(|ui| { if btn(ui, "Shade smooth").clicked() { *act = Some(C::Smooth); } if btn(ui, "Shade flat").clicked() { *act = Some(C::Flat); } });
         if slide(ui, "Smooth angle", &mut o.smooth_angle, 0.0..=180.0) { ch = Some("Smooth Angle"); }
+        head(ui, "UV Mapping");
+        let uv_faces = o.mesh.faces.len();
+        let uv_ready = o.mesh.faces.iter().filter(|f| f.uv.len() == f.v.len()).count();
+        ui.label(RichText::new(format!("{uv_ready} / {uv_faces} faces have UV coordinates")).color(DIM).small());
+        ui.horizontal_wrapped(|ui| {
+            if btn(ui, "Smart UV").on_hover_text("Automatically unwrap the mesh into UV islands").clicked() {
+                let mesh = std::sync::Arc::make_mut(&mut o.mesh);
+                let faces: Vec<usize> = (0..mesh.faces.len()).collect();
+                ops::uv_smart(mesh, &faces, 66.0, 0.02);
+                ch = Some("Smart UV Unwrap");
+            }
+            if btn(ui, "Box UV").on_hover_text("Project UVs from the six sides of a box").clicked() {
+                ops::uv_box(std::sync::Arc::make_mut(&mut o.mesh), None, 1.0);
+                ch = Some("Box UV Unwrap");
+            }
+            if btn(ui, "Round UV").on_hover_text("Project UVs around the mesh surface").clicked() {
+                let mesh = std::sync::Arc::make_mut(&mut o.mesh);
+                let faces: Vec<usize> = (0..mesh.faces.len()).collect();
+                ops::uv_round(mesh, &faces, false);
+                ch = Some("Round UV Unwrap");
+            }
+        });
         head(ui, "Origin");
         ui.horizontal(|ui| { if btn(ui, "To center").clicked() { *act = Some(C::OriginCenter); } if btn(ui, "To cursor").clicked() { *act = Some(C::OriginCursor); } if btn(ui, "Apply all").on_hover_text("Bake rotation and scale into the mesh").clicked() { *act = Some(C::Apply); } });
         head(ui, "Roblox");
