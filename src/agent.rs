@@ -52,7 +52,7 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
 pub fn run_tracked(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::camera::Camera>) -> R<Out> {
     // Keep recursive scripting and geometry off Android's small GL thread stack.
     // Only CPU-side Editor state is borrowed. The caller waits before drawing again.
-    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"act"|"motion"|"effect"|"lighting"|"uv"|"look_around"|"check_model"|"blueprint") {
+    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"act"|"motion"|"effect"|"lighting"|"uv"|"look_around"|"check_model"|"blueprint"|"sculpt_brush") {
         return std::thread::scope(|scope| {
             std::thread::Builder::new().name("model-worker".into()).stack_size(16 << 20)
                 .spawn_scoped(scope, || dispatch(ed,tool,args,route))
@@ -68,6 +68,56 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
         return Err(format!("Project language is {}. Use the build tool or the selected language. Change it in AI connections.",ed.scene.language.title()));
     }
     match tool {
+        "snap_settings" => {
+            let enabled = args["enabled"].as_bool().ok_or("enabled must be true or false")?;
+            let vertices = args["vertices"].as_bool().unwrap_or(false);
+            let step = args["step"].as_f64().unwrap_or(ed.snap_step as f64) as f32;
+            if !step.is_finite() || !(0.0001..=10000.0).contains(&step) { return Err("step must be from 0.0001 to 10000 scene units".into()); }
+            ed.snap = enabled;
+            ed.snap_vert = enabled && vertices;
+            ed.snap_step = step;
+            Ok(Out::Text(format!("Snapping {}. Grid increment: {}. Vertex snapping: {}.", if enabled {"enabled"} else {"disabled"}, step, if ed.snap_vert {"on"} else {"off"})))
+        }
+        "sculpt_brush" => {
+            let object = args.get("object").and_then(Value::as_str).map(str::to_owned);
+            let id = find(ed, &object)?;
+            let brush = match args["brush"].as_str().unwrap_or("") {
+                "Draw" => crate::sculpt::Brush::Draw, "Sharp" => crate::sculpt::Brush::Sharp,
+                "Clay" => crate::sculpt::Brush::Clay, "Layer" => crate::sculpt::Brush::Layer,
+                "Inflate" => crate::sculpt::Brush::Inflate, "Crease" => crate::sculpt::Brush::Crease,
+                "Smooth" => crate::sculpt::Brush::Smooth, "Elastic" => crate::sculpt::Brush::Elastic,
+                "Flatten" => crate::sculpt::Brush::Flatten, "Scrape" => crate::sculpt::Brush::Scrape,
+                "Pinch" => crate::sculpt::Brush::Pinch, "Grab" => crate::sculpt::Brush::Grab,
+                "Mask" => crate::sculpt::Brush::Mask, _ => return Err("Choose a supported sculpt brush.".into())
+            };
+            let points: Vec<Vec3> = serde_json::from_value(args["points"].clone()).map_err(|_| "points must be a list of [x,y,z] coordinates")?;
+            if points.is_empty() || points.len() > 64 || points.iter().any(|p| !p.is_finite()) { return Err("Give 1 to 64 finite brush points.".into()); }
+            let radius = args["radius"].as_f64().ok_or("radius is required")? as f32;
+            let strength = args["strength"].as_f64().ok_or("strength is required")? as f32;
+            if !radius.is_finite() || !(0.0001..=1000.0).contains(&radius) { return Err("radius must be from 0.0001 to 1000.".into()); }
+            if !strength.is_finite() || !(0.0..=1.0).contains(&strength) { return Err("strength must be from 0 to 1.".into()); }
+            let invert = args["invert"].as_bool().unwrap_or(false);
+            let symmetry = args["symmetry"].as_bool().unwrap_or(true);
+            let text = ed.atomic("AI Sculpt Brush", |ed| {
+                let obj = ed.scene.get_mut(id).ok_or("That mesh no longer exists.")?;
+                let inv = obj.mat().inverse();
+                let local_radius = radius * inv.transform_vector3(Vec3::X).length();
+                let mesh = Arc::make_mut(&mut obj.mesh);
+                if mesh.faces.is_empty() { return Err("The selected object has no editable mesh faces.".into()); }
+                let local_points: Vec<Vec3> = points.iter().map(|p| inv.transform_point3(*p)).collect();
+                let mut mask = vec![0.0; mesh.pos.len()];
+                let mut stroke = crate::sculpt::Stroke::new(mesh, local_points[0]);
+                for p in &local_points {
+                    crate::sculpt::dab(mesh, &mut stroke, &mut mask, brush, *p, local_radius, strength, invert, symmetry);
+                }
+                obj.prim = None;
+                ed.mask = mask;
+                ed.mask_ver = ed.mask_ver.wrapping_add(1);
+                ed.stroke = None;
+                Ok(format!("Applied {} brush across {} samples on {}.", args["brush"].as_str().unwrap_or("sculpt"), local_points.len(), obj.name))
+            })?;
+            glance(ed, args, text)
+        }
         "scenes" => Ok(Out::Text(crate::scenes::tool(ed,args)?)),
         "get_scene" => Ok(Out::Text(describe(ed))),
         "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
@@ -146,7 +196,7 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
                 route.push(e.cam);
                 l.push(crate::soft::picture(&e.frame(), 960, 600)); names.push("your own view");
             } else {
-                let want: Vec<&str> = match args["views"].as_array() { Some(v) if !v.is_empty() => v.iter().filter_map(Value::as_str).take(9).collect(), _ => vec!["corner", "front", "right", "back corner", "back", "top"] };
+                let want: Vec<&str> = match args["views"].as_array() { Some(v) if !v.is_empty() => v.iter().filter_map(Value::as_str).take(9).collect(), _ => vec!["front", "back", "right", "left", "front right", "front left", "back right", "back left"] };
                 let (w, h) = if want.len() == 1 { (960, 600) } else if want.len() < 5 { (560, 420) } else { (480, 360) };
                 for v in want {
                     let v = craft::VIEWS.iter().find(|x| x.0 == v).ok_or_else(|| format!("There is no view called {v}. There are: {}", craft::VIEWS.map(|v| v.0).join(", ")))?;
