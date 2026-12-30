@@ -1,5 +1,5 @@
 #![allow(clippy::too_many_arguments, float_literal_f32_fallback)]
-mod keyframes; mod imo; mod health; mod donate; mod blocks; mod scenes; mod visitors; mod presence; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
+mod keyframes; mod imo; mod health; mod blocks; mod scenes; mod visitors; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
 mod ribbon; mod update; mod about; mod sfx; mod skin; mod drive; mod motor; mod rig; mod clips; mod tex; mod forge; mod craft; mod media; mod video; #[rustfmt::skip] mod aac_tables; mod sculpt; #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))] mod soft; mod sound; mod theme; mod timeline; mod vfx; mod viewport;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile;
@@ -107,7 +107,6 @@ fn model_job(mut copy:Editor,tool:&str,args:&serde_json::Value,voxel:bool)->Buil
 
 struct App {
     health: health::Monitor,
-    donations: donate::Panel,
     imo:imo::Link,
     scenes_open:bool,
     download:Option<Receiver<Result<(PathBuf,String),String>>>,
@@ -197,7 +196,7 @@ impl App {
     fn new(ctx: &Context, files: Vec<PathBuf>, skip: bool) -> Self {
         let logo = Self::look(ctx);
         let set = Settings::load();
-        let a = App { imo:Default::default(), health:Default::default(), donations:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0) };
+        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0) };
         a.send_songs();
         a
     }
@@ -273,7 +272,6 @@ impl App {
     /// The phone's back button. False if there is nothing left to go back from.
     #[cfg(any(target_os = "android", target_os = "ios"))]
     fn back(&mut self) -> bool {
-        if self.donations.open {self.donations.open=false;return true;}
         if std::mem::take(&mut self.music_open) || std::mem::take(&mut self.fullscreen) { return true; }
         if self.stage != Stage::Editor { return false; }
         if self.ask.is_some() { self.ask = None; }
@@ -1138,7 +1136,7 @@ impl App {
         if !self.link_open { return; }
         let mut open = true;
         if self.set.link_key.is_empty() { self.set.link_key = link::new_key(); }
-        Window::new(RichText::new("RuForma   /   MCP").font(bold(16.0))).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).vscroll(true).max_height((ctx.screen_rect().height()-62.).max(130.)).open(&mut open).show(ctx, |ui| {
+        Window::new(RichText::new("RuVoai   /   Connect AI").font(bold(16.0))).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).max_height((ctx.screen_rect().height()-36.).max(160.)).open(&mut open).show(ctx, |ui| {\n            ScrollArea::vertical().id_salt("connect-ai-scroll").max_height((ctx.screen_rect().height()-100.).max(120.)).auto_shrink([false,false]).show(ui, |ui| {
             ui.set_width((ctx.screen_rect().width() - 40.0).min(460.0));
             ui.add_space(4.0);
             egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.,HOT)).inner_margin(10.).corner_radius(9.).show(ui,|ui|{
@@ -1182,7 +1180,7 @@ impl App {
             });
             if custom {
                 ui.label("1. Sign in to Cloudflare and connect your GitHub account.");
-                ui.hyperlink_to("Deploy on Cloudflare","https://deploy.workers.cloudflare.com/?url=https://github.com/imnotnathan99-dev/RuForma-Studio/tree/app-build-1.0.13/mcp");
+                ui.hyperlink_to("Deploy on Cloudflare","https://deploy.workers.cloudflare.com/?url=https://github.com/asd798072-max/RuVoai/tree/main/mcp");
                 ui.label("2. If importing manually, choose app-build-1.0.13 and set the root directory to mcp. Keep both Durable Object bindings.");
                 ui.label("3. Paste the deployed workers.dev URL below and switch server. Copy the new private MCP link into your AI.");
                 ui.hyperlink_to("Worker source and setup guide","https://github.com/imnotnathan99-dev/RuForma-Studio/tree/app-build-1.0.13/mcp");
@@ -1248,11 +1246,12 @@ impl App {
             ui.separator();
             ui.add(Label::new("Copy the link into your AI’s MCP settings. Ask it to connect, then approve the request here. Keep your link private.").wrap());
             ui.collapsing("AI modeling workflow",|ui| {
-                let brief = "Use get_scene first. Fly your named cube with look_around using from and at in Z-up coordinates. Build in small batches with the available RuForma tools, Z up. Keep each part in world space. Use names like Vehicle/Body/Door for Roblox grouping. Budget under 20,000 source triangles total, check modifiers, materials, and placement with get_scene and screenshots. Ask before replacing existing work.";
+                let brief = "Use get_scene first. Fly your named cube with look_around using from and at in Z-up coordinates. Build in small batches with the available RuVoai tools, Z up. Keep each part in world space. Use names like Vehicle/Body/Door for Roblox grouping. Budget under 20,000 source triangles total, check modifiers, materials, and placement with get_scene and screenshots. Ask before replacing existing work.";
                 ui.add(Label::new(brief).wrap());
                 if btn(ui,"Copy modeling instructions").clicked() {ctx.copy_text(brief.to_owned());}
             });
             ui.add_space(4.0);
+            });
         });
         self.link_open = open && !ctx.input(|i| i.key_pressed(Key::Escape));
         if !self.link_open {ctx.data_mut(|d|d.remove::<(bool,String)>(Id::new("worker setup")));}
@@ -1315,7 +1314,6 @@ impl App {
                     Some(MenuAct::Open) => self.run(C::Open, ctx, now),
                     Some(MenuAct::Import) => self.run(C::Import, ctx, now),
                     Some(MenuAct::Recent(p)) => self.open(Path::new(&p), now),
-                    Some(MenuAct::Donate) => self.donations.open=true,
                     Some(MenuAct::Settings) => self.music_open=true,
                     Some(MenuAct::Link) => self.link_open = true,
                     Some(MenuAct::About) => about::open(ctx),
@@ -1334,19 +1332,16 @@ impl App {
         if self.stage != Stage::Loading { self.agent(ctx, now); }
         if self.stage != Stage::Loading {
             let state = self.link.as_ref().map(|l| l.state());
-            let traffic = self.set.link_host == link::HOST && presence::busy();
-            self.health.update(self.set.link_on, state, traffic, now);
+            self.health.update(self.set.link_on, state, false, now);
             self.link_window(ctx);
             self.health.banner(ctx,now);
         }
         if self.stage != Stage::Loading { self.knock(ctx, now); }
         if self.stage != Stage::Loading { self.about_window(ctx); update::window(ctx); }
         if self.stage!=Stage::Loading {
-            if !self.fullscreen { presence::draw(ctx,if self.stage==Stage::Editor {Some(self.view_rect)} else {None},self.set.link_on && self.set.link_host == link::HOST); }
 
         }
         self.music_window(ctx);
-        if self.donations.open {self.view.stop_pad();self.donations.show(ctx);}
         if let Some(rx)=self.download.take(){
             match rx.try_recv(){
                 Ok(Ok((path,msg)))=>{files::written(&path);self.ed.say(format!("Exported {msg}"));}
