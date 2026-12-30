@@ -846,7 +846,11 @@ impl Editor {
         let b = if smooth { Brush::Smooth } else { self.brush };
         let hit = if let (Brush::Grab, Some(s)) = (b, &self.stroke) {
             let n = i.transform_vector3(self.cam.forward());
-            Some(lo + ld * ((s.start - lo).dot(n) / ld.dot(n)))
+            let denom = ld.dot(n);
+            if denom.abs() > 1e-6 {
+                let p = lo + ld * ((s.start - lo).dot(n) / denom);
+                p.is_finite().then_some(p)
+            } else { None }
         } else { o.mesh.raycast(lo, ld).map(|h| lo + ld * h.0) };
         let Some(c) = hit else { return };
         if start || self.stroke.is_none() { let mesh = self.active().unwrap().mesh.clone(); self.push("Sculpt"); self.stroke = Some(Stroke::new(&mesh, c)); }

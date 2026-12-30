@@ -15,6 +15,9 @@ pub struct Stroke {
     pub boundary: Vec<bool>,
     /// Grab: vertices caught at the start, per mirrored side.
     pub grabbed: Vec<(u32, f32, Vec3)>,
+    /// Reused per-dab buffers to avoid repeated allocations during dense strokes.
+    pub hit: Vec<(usize, f32)>,
+    pub old: Vec<Option<Vec3>>,
     pub start: Vec3,
     /// Last brush sample, used to fill gaps when the pointer moves quickly.
     pub last: Vec3,
@@ -28,7 +31,7 @@ impl Stroke {
                 boundary[edge[1] as usize] = true;
             }
         }
-        Stroke { nb: m.neighbors(), nrm: m.vertex_normals(), boundary, grabbed: vec![], start, last: start }
+        Stroke { nb: m.neighbors(), nrm: m.vertex_normals(), boundary, grabbed: vec![], hit: Vec::new(), old: Vec::new(), start, last: start }
     }
 }
 fn falloff(d: f32) -> f32 { let t = 1.0 - d.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
@@ -75,44 +78,44 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
 
     for s in sides {
         let center = c * Vec3::new(*s, 1.0, 1.0);
-        let hit: Vec<(usize, f32)> = m.pos.iter().enumerate().filter_map(|(i, p)| {
-            if !p.is_finite() { return None; }
+        st.hit.clear();
+        for (i, p) in m.pos.iter().enumerate() {
+            if !p.is_finite() { continue; }
             let d2 = p.distance_squared(center);
-            (d2 < r * r).then(|| (i, falloff(d2.sqrt() / r) * strength))
-        }).collect();
-        if hit.is_empty() { continue; }
+            if d2 < r * r { st.hit.push((i, falloff(d2.sqrt() / r) * strength)); }
+        }
+        if st.hit.is_empty() { continue; }
 
-        let normal = hit.iter().filter_map(|(i, w)| st.nrm.get(*i).map(|n| *n * *w))
+        let normal = st.hit.iter().filter_map(|(i, w)| st.nrm.get(*i).map(|n| *n * *w))
             .fold(Vec3::ZERO, |a, n| a + n).normalize_or(Vec3::Z);
-        let total: f32 = hit.iter().map(|h| h.1).sum();
+        let total: f32 = st.hit.iter().map(|h| h.1).sum();
         if !total.is_finite() || total <= 1e-9 { continue; }
-        let plane = hit.iter().map(|(i, w)| m.pos[*i] * *w).fold(Vec3::ZERO, |a, p| a + p) / total;
+        let plane = st.hit.iter().map(|(i, w)| m.pos[*i] * *w).fold(Vec3::ZERO, |a, p| a + p) / total;
 
-        let old: Vec<Option<Vec3>> = if matches!(b, Brush::Smooth | Brush::Elastic) {
-            hit.iter().map(|(i, _)| {
-                let neighbors = st.nb.get(*i)?;
-                if neighbors.is_empty() { return None; }
-                // Keep open borders and non-manifold seams stable. Ordinary Laplacian
-                // smoothing pulls these vertices inward and visibly shrinks thin shells.
-                if st.boundary.get(*i).copied().unwrap_or(false) {
-                    return Some(m.pos[*i]);
-                }
-                let mut sum = Vec3::ZERO;
-                let mut count = 0usize;
-                for index in neighbors {
-                    if let Some(p) = m.pos.get(*index as usize) { sum += *p; count += 1; }
-                }
-                if count == 0 { return None; }
-                // Tangential relaxation smooths uneven vertex spacing while retaining
-                // the surface's normal position, avoiding plain Laplacian shrinkage.
-                let average = sum / count as f32;
-                let normal = st.nrm.get(*i).copied().unwrap_or(Vec3::Z).normalize_or(Vec3::Z);
-                let delta = average - m.pos[*i];
-                Some(m.pos[*i] + delta - normal * delta.dot(normal))
-            }).collect()
-        } else { vec![] };
+        st.old.clear();
+        if matches!(b, Brush::Smooth | Brush::Elastic) {
+            for (i, _) in &st.hit {
+                let target = (|| {
+                    let neighbors = st.nb.get(*i)?;
+                    if neighbors.is_empty() { return None; }
+                    if st.boundary.get(*i).copied().unwrap_or(false) { return Some(m.pos[*i]); }
+                    let mut sum = Vec3::ZERO;
+                    let mut count = 0usize;
+                    for index in neighbors {
+                        if let Some(p) = m.pos.get(*index as usize) { sum += *p; count += 1; }
+                    }
+                    if count == 0 { return None; }
+                    let average = sum / count as f32;
+                    let n = st.nrm.get(*i).copied().unwrap_or(Vec3::Z).normalize_or(Vec3::Z);
+                    let delta = average - m.pos[*i];
+                    Some(m.pos[*i] + delta - n * delta.dot(n))
+                })();
+                st.old.push(target);
+            }
+        }
 
-        for (k, (i, influence)) in hit.into_iter().enumerate() {
+        for k in 0..st.hit.len() {
+            let (i, influence) = st.hit[k];
             let w = influence * if b == Brush::Mask { 1.0 } else { 1.0 - mask[i] };
             if w <= 1e-7 { continue; }
             let p = &mut m.pos[i];
@@ -135,9 +138,9 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                     let t = center - *p;
                     *p += (t - normal * t.dot(normal)) * w * 0.25 - normal * k1;
                 }
-                Brush::Smooth => if let Some(Some(target)) = old.get(k) { *p = p.lerp(*target, (w * 1.5).min(1.0)); },
+                Brush::Smooth => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 1.5).min(1.0)); },
                 // Elastic relaxes vertex spacing more gently and keeps the original surface normal.
-                Brush::Elastic => if let Some(Some(target)) = old.get(k) { *p = p.lerp(*target, (w * 0.45).min(0.45)); },
+                Brush::Elastic => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 0.45).min(0.45)); },
                 Brush::Flatten => *p -= normal * (*p - plane).dot(normal) * w * 0.6,
                 Brush::Scrape => {
                     let h = (*p - plane).dot(normal);

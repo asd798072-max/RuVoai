@@ -411,13 +411,28 @@ impl Panels {
             Brush::Elastic => "Elastic", Brush::Flatten => "Flatten", Brush::Scrape => "Scrape",
             Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask",
         });
-        ComboBox::from_id_salt("sculpt-brush-choice").selected_text(format!("{:?}", ed.brush)).width(ui.available_width()).show_ui(ui, |ui| {
-            for (brush, name) in [
-                (Brush::Draw, "Draw"), (Brush::Sharp, "Sharp Draw"), (Brush::Clay, "Clay"),
-                (Brush::Layer, "Layer"), (Brush::Inflate, "Inflate"), (Brush::Crease, "Crease"),
-                (Brush::Smooth, "Smooth"), (Brush::Elastic, "Elastic Relax"), (Brush::Flatten, "Flatten"),
-                (Brush::Scrape, "Scrape"), (Brush::Pinch, "Pinch"), (Brush::Grab, "Grab"), (Brush::Mask, "Mask"),
-            ] { ui.selectable_value(&mut ed.brush, brush, name); }
+        head(ui, "Brushes");
+        let brushes = [
+            (Brush::Draw, "Draw", "Push the surface outward."),
+            (Brush::Sharp, "Sharp", "A tighter, sharper sculpt stroke."),
+            (Brush::Clay, "Clay", "Build up a broad clay-like surface."),
+            (Brush::Layer, "Layer", "Build a flatter layer along the stroke."),
+            (Brush::Inflate, "Inflate", "Expand along each vertex normal."),
+            (Brush::Crease, "Crease", "Pull a narrow groove into the surface."),
+            (Brush::Smooth, "Smooth", "Relax uneven surface detail."),
+            (Brush::Elastic, "Elastic", "Gently relax vertex spacing."),
+            (Brush::Flatten, "Flatten", "Flatten the surface under the brush."),
+            (Brush::Scrape, "Scrape", "Scrape away raised surface areas."),
+            (Brush::Pinch, "Pinch", "Pull surface detail toward the stroke center."),
+            (Brush::Grab, "Grab", "Move a region while preserving its shape."),
+            (Brush::Mask, "Mask", "Protect or unprotect parts of the mesh."),
+        ];
+        ui.columns(2, |cols| {
+            for (i, (brush, name, help)) in brushes.iter().enumerate() {
+                let response = cols[i % 2].selectable_label(ed.brush == *brush, *name);
+                if response.clicked() { ed.brush = *brush; }
+                response.on_hover_text(*help);
+            }
         });
         head(ui, "Brush settings");
         slide(ui, "Radius", &mut ed.brush_r, 0.02..=3.0);
@@ -425,11 +440,21 @@ impl Panels {
         ui.checkbox(&mut ed.sym, "X-axis symmetry");
         ui.add_space(4.0);
         ui.add(Label::new(RichText::new("Ctrl reverses the brush. Shift smooths while sculpting. Drag outside the mesh to orbit the view. For deep openings and enclosed cavities, use Boolean Cut in Modifiers.").color(DIM)).wrap());
+        ui.horizontal(|ui| {
+            for (name, radius) in [("S", 0.08), ("M", 0.22), ("L", 0.55), ("XL", 1.0)] {
+                if ui.selectable_label((ed.brush_r - radius).abs() < 0.01, name).clicked() { ed.brush_r = radius; }
+            }
+        });
+        ui.horizontal(|ui| {
+            for (name, strength) in [("25%", 0.25), ("50%", 0.5), ("100%", 1.0)] {
+                if ui.selectable_label((ed.brush_s - strength).abs() < 0.01, name).clicked() { ed.brush_s = strength; }
+            }
+        });
         head(ui, "Masking");
         ui.horizontal(|ui| { if btn(ui, "Clear").clicked() { *act = Some(C::None); } if btn(ui, "Invert").clicked() { *act = Some(C::Invert); } });
         head(ui, "Detail");
-        let n = ed.active().map(|o| o.mesh.pos.len()).unwrap_or(0);
-        ui.label(RichText::new(format!("{n} vertices")).color(DIM));
+        let (n, faces) = ed.active().map(|o| (o.mesh.pos.len(), o.mesh.faces.len())).unwrap_or_default();
+        ui.label(RichText::new(format!("{n} vertices  ·  {faces} faces")).color(DIM));
         ui.horizontal(|ui| {
             if ui.add_enabled(n < 120_000, Button::new("Subdivide")).clicked() { ed.push("Subdivide"); if let Some(o) = ed.active_mut() { o.mesh = std::sync::Arc::new(catmull_clark(&o.mesh)); o.prim = None; } ed.mask.clear(); }
             if btn(ui, "Remesh").on_hover_text("Rebuild with even quads").clicked() { *act = Some(C::Remesh); }
