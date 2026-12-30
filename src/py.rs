@@ -441,11 +441,11 @@ pub fn worker(folder: String) -> bool {
     let _ = fs::write(&phase, "reading the saved scene and Python script");
     let input = match fs::File::open(dir.join("in")) {
         Ok(file) => file,
-        Err(e) => { crate::files::report(&format!("Python worker could not open its job: {e}")); return false; }
+        Err(_) => return false;
     };
     let (code, scene): (String, Scene) = match serde_json::from_reader(BufReader::new(input)) {
         Ok(job) => job,
-        Err(e) => { crate::files::report(&format!("Python worker could not read its job: {e}")); return false; }
+        Err(_) => return false;
     };
     let _ = fs::write(&phase, "Python interpreter startup and script execution");
     let result = thread::Builder::new().name("python-engine".into()).stack_size(96 << 20)
@@ -465,7 +465,7 @@ pub fn worker(folder: String) -> bool {
         fs::rename(&partial, dir.join("out")).map_err(|e| e.to_string())
     })();
     if let Err(e) = output {
-        crate::files::report(&format!("Python worker could not save its result: {e}"));
+        let _ = e;
         return false;
     }
     true
