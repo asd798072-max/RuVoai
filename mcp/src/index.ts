@@ -74,7 +74,7 @@ export class Room extends DurableObject<Env> {
         const v = m.params?.protocolVersion;
         // RuVoai shows its Approve notification now, but the answer can take a while, so the AI isn't kept waiting for it here.
         this.tell({ id: crypto.randomUUID(), tool: "connect", args: {}, from: named(m) });
-        return ok({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "real", title: "RuVoai", version: "1.0.8" }, instructions: INSTRUCTIONS });
+        return ok({ protocolVersion: VERSIONS.includes(v) ? v : VERSIONS[0], capabilities: { tools: {} }, serverInfo: { name: "ruvoai", title: "RuVoai", version: "1.0.34" }, instructions: INSTRUCTIONS });
       }
       case "ping": return ok({});
       case "tools/list": return ok({ tools: TOOLS });
