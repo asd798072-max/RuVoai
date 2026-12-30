@@ -108,6 +108,8 @@ pub struct Editor {
     pub checker: bool,
     pub snap: bool,
     pub snap_vert: bool,
+    pub snap_edge: bool,
+    pub snap_face: bool,
     pub snap_step: f32,
     pub pivot: Pivot,
     pub local: bool,
@@ -159,7 +161,7 @@ impl Editor {
     pub fn new(scene: Scene) -> Self {
         Editor {
             revision:next_revision(), sel: scene.objects.last().map(|o| o.id).into_iter().collect(), scene, mode: Mode::Object, smode: SelMode::Vert, esel: Sel::default(), undo: vec![], redo: vec![], last: None, modal: None, tool: Tool::Move,
-            cam: Camera::default(), shading: Shading::Material, xray: false, wire: false, grid: true, checker: false, snap: false, snap_vert: false, snap_step: 0.25, pivot: Pivot::Median, local: false, prop_edit: false, prop_r: 1.0, cursor: Vec3::ZERO,
+            cam: Camera::default(), shading: Shading::Material, xray: false, wire: false, grid: true, checker: false, snap: false, snap_vert: false, snap_edge: false, snap_face: false, snap_step: 0.25, pivot: Pivot::Median, local: false, prop_edit: false, prop_r: 1.0, cursor: Vec3::ZERO,
             brush: Brush::Draw, brush_r: 0.4, brush_s: 0.5, sym: true, mask: vec![], mask_ver: 0, stroke: None, path: None, dirty: false, toast: vec![], now: 0.0, script: Default::default(), ride: None, live: Default::default(), along: None, vfx: false, fx_t: 0.0, fx_play: true, anim: false, play: false, at: 0.0, cues: vec![], going: Default::default(), tones: vec![], bent: Default::default(), told: vec![], cache: HashMap::new(), ver: 1, ov: None,
         }
     }
@@ -477,17 +479,47 @@ impl Editor {
     }
     fn snap_target(&self, mouse: Vec2, size: Vec2, orig: &Orig) -> Option<Vec3> {
         let mut best: Option<(f32, Vec3)> = None;
+        let (ray_o, ray_d) = self.cam.ray(mouse, size);
+        let mut face_hit: Option<(f32, Vec3)> = None;
         for o in self.scene.objects.iter().filter(|o| o.visible) {
             let mut skip: std::collections::HashSet<u32> = Default::default();
             match orig { Orig::Objs(l) => if l.iter().any(|x| x.0 == o.id) { continue }, Orig::Verts { id, w, .. } => if *id == o.id { skip = w.iter().map(|x| x.0).collect() } }
             let m = o.mat();
-            for (i, p) in o.mesh.pos.iter().enumerate() {
-                if skip.contains(&(i as u32)) { continue; }
-                let p = m.transform_point3(*p);
-                if let Some(s) = self.cam.project(p, size) { let d = s.distance(mouse); if d < 28.0 && best.map_or(true, |b| d < b.0) { best = Some((d, p)); } }
+            if self.snap_face {
+                let mut world = (*o.mesh).clone();
+                world.transform(m);
+                if let Some((distance, _)) = world.raycast(ray_o, ray_d) {
+                    if distance >= 0.0 && face_hit.map_or(true, |x| distance < x.0) {
+                        face_hit = Some((distance, ray_o + ray_d * distance));
+                    }
+                }
+            }
+            if self.snap_vert {
+                for (i, p) in o.mesh.pos.iter().enumerate() {
+                    if skip.contains(&(i as u32)) { continue; }
+                    let p = m.transform_point3(*p);
+                    if let Some(s) = self.cam.project(p, size) {
+                        let d = s.distance(mouse);
+                        if d < 28.0 && best.map_or(true, |b| d < b.0) { best = Some((d, p)); }
+                    }
+                }
+            }
+            if self.snap_edge {
+                let mut edges: Vec<(u32, u32)> = o.mesh.edges().collect();
+                edges.extend(o.mesh.loose.iter().map(|e| (e[0], e[1])));
+                for (ia, ib) in edges {
+                    if skip.contains(&ia) || skip.contains(&ib) { continue; }
+                    let (Some(a), Some(b)) = (o.mesh.pos.get(ia as usize), o.mesh.pos.get(ib as usize)) else { continue };
+                    let (pa, pb) = (m.transform_point3(*a), m.transform_point3(*b));
+                    let (Some(sa), Some(sb)) = (self.cam.project(pa, size), self.cam.project(pb, size)) else { continue };
+                    let v = sb - sa;
+                    let t = if v.length_squared() > 1e-8 { ((mouse - sa).dot(v) / v.length_squared()).clamp(0.0, 1.0) } else { 0.0 };
+                    let d = sa.lerp(sb, t).distance(mouse);
+                    if d < 28.0 && best.map_or(true, |x| d < x.0) { best = Some((d, pa.lerp(pb, t))); }
+                }
             }
         }
-        best.map(|b| b.1)
+        face_hit.map(|x| x.1).or_else(|| best.map(|x| x.1))
     }
     pub fn constrain(&mut self, c: Con) {
         if let Some(Modal { kind: ModalKind::Xform { con, .. }, .. }) = &mut self.modal { *con = if *con == Some(c) { None } else { Some(c) }; }
