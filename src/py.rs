@@ -450,7 +450,8 @@ fn remote(code: &str, mut scene: Scene) -> R<Made> {
         if !dir.join("out").is_file() {
             let detail = fs::read_to_string(dir.join("phase")).unwrap_or(phase);
             let diagnostic = fs::read_to_string(dir.join("diagnostic.log")).unwrap_or_default();
-            let message = format!("Python worker produced no result. Last phase: {detail}. First Binder result: {first_call}; second Binder result: {second_call}. Total elapsed: {} ms. The live scene was not changed.\n\nWorker diagnostics:\n{diagnostic}", started.elapsed().as_millis());
+            let service = fs::read_to_string(dir.join("service.log")).unwrap_or_default();
+            let message = format!("Python worker produced no result. Last phase: {detail}. First Binder result: {first_call}; second Binder result: {second_call}. Total elapsed: {} ms. The live scene was not changed.\n\nWorker diagnostics:\n{diagnostic}\n\nAndroid service diagnostics:\n{service}", started.elapsed().as_millis());
             crate::files::report(&message);
             let _ = fs::remove_dir_all(&dir);
             return Err(message);
@@ -468,7 +469,8 @@ fn remote(code: &str, mut scene: Scene) -> R<Made> {
         Err(e) => {
             job_note(&dir, &format!("RESULT_FAILED error={e}"));
             let diagnostic = fs::read_to_string(dir.join("diagnostic.log")).unwrap_or_default();
-            crate::files::report(&format!("Python job failed after worker returned: {e}\n\nWorker diagnostics:\n{diagnostic}"));
+            let service = fs::read_to_string(dir.join("service.log")).unwrap_or_default();
+            crate::files::report(&format!("Python job failed after worker returned: {e}\n\nWorker diagnostics:\n{diagnostic}\n\nAndroid service diagnostics:\n{service}"));
         }
     }
     job_note(&dir, &format!("JOB_END total_elapsed_ms={}", started.elapsed().as_millis()));
