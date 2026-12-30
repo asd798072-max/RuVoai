@@ -534,7 +534,7 @@ impl App {
         if send {
             let code = std::mem::take(&mut self.python_code);
             self.python_open = false;
-            match agent::run(&mut self.ed, "python", &serde_json::json!({ "code": code, "look": true })) {
+            match agent::run(&mut self.ed, "python", &serde_json::json!({ "code": code, "look": false })) {
                 Ok(agent::Out::Later(rx)) => self.media.wait_local(rx),
                 Ok(_) => self.ed.err("Python did not return a runnable task."),
                 Err(e) => self.ed.err(e),
