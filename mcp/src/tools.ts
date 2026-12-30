@@ -354,6 +354,27 @@ export const TOOLS = [
     annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
   },
   {
+    name: "rig",
+    title: "Rig a character or creature",
+    description: "Create a real skeletal rig on an existing sculpted mesh. Supply named bones with parent links and joint-to-tip coordinates. RuVoai computes skin weights so the mesh deforms with the skeleton. Use get_scene first and keep the bone hierarchy anatomically connected.",
+    inputSchema: { type: "object", required: ["object", "bones"], properties: { object: nameOf("Existing mesh object to rig."), bones: step.properties.bones }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: "texture",
+    title: "Create or edit a material",
+    description: "Apply a procedural material to an existing object. Use a preset, a base color, or layered patterns such as grain, stone cells, cracks, bricks, tiles, weave, scales and marble veins. Material settings are baked into the project and remain editable through another texture call.",
+    inputSchema: { type: "object", required: ["object"], properties: { object: nameOf("Existing object to receive the material."), preset: str("Optional RuVoai texture preset name."), paint: step.properties.paint, base: str("Base hex color below all layers."), repeat: num("Real-world size of one texture repeat."), metallic: num("Metallic response from 0 to 1."), roughness: num("Surface roughness from 0 to 1.") }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
+    name: "animate",
+    title: "Animate an object",
+    description: "Create real object keyframes in the scene timeline. Key values are relative to the object's rest pose. Supports translation, rotation around its joint, scale, easing and looping. The animation is undoable as one operation.",
+    inputSchema: { type: "object", required: ["object", "keys"], properties: { object: nameOf("Object to animate."), keys: step.properties.keys, looped: step.properties.looped, joint: step.properties.joint }, additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
     name: "build",
     title: "Build",
     description:
