@@ -96,6 +96,14 @@ pub fn sculpt(l: &[Blob], blend: f32, detail: u32, bumps: f32, bump_size: f32, s
     let o = lo - h * 2.0 + Vec3::new(0.0131, 0.0237, 0.0173) * h;
     let d = ((hi - o) / h).ceil().as_uvec3() + 3;
     let (nx, ny, nz) = (d.x as usize, d.y as usize, d.z as usize);
+    // Bound the voxel field before allocating it. A very long or oversized AI
+    // sculpt can otherwise request an enormous 3-D grid and take down Android.
+    const MAX_SCULPT_CELLS: usize = 4_000_000;
+    let cells = nx.checked_mul(ny).and_then(|n| n.checked_mul(nz))
+        .ok_or("this sculpt is too large to calculate safely. Reduce its size or detail")?;
+    if cells > MAX_SCULPT_CELLS {
+        return Err(format!("this sculpt needs {cells} grid cells; the safe limit is {MAX_SCULPT_CELLS}. Reduce its size or detail and try again"));
+    }
     let at = |p: Vec3| {
         let mut f = 1e6f32;
         for s in &v {
@@ -111,7 +119,12 @@ pub fn sculpt(l: &[Blob], blend: f32, detail: u32, bumps: f32, bump_size: f32, s
         if bumps != 0.0 && f.abs() < h * 4.0 + bumps.abs() * 2.0 { let q = p / bump_size.max(1e-3); f -= bumps * (noise3(q, seed) + noise3(q * 2.1, seed + 7) * 0.5 + noise3(q * 4.3, seed + 19) * 0.25) / 1.75; }
         f
     };
-    let cpu = std::thread::available_parallelism().map_or(2, |n| n.get()).clamp(1, 8);
+    let available = std::thread::available_parallelism().map_or(2, |n| n.get());
+    // Keep peak native worker pressure lower on phones; desktop keeps the wider pool.
+    #[cfg(target_os = "android")]
+    let cpu = available.clamp(1, 4);
+    #[cfg(not(target_os = "android"))]
+    let cpu = available.clamp(1, 8);
     let g: Vec<f32> = std::thread::scope(|s| (0..cpu).map(|c| { let at = &at; s.spawn(move || { let mut l = Vec::with_capacity(nx * ny * (nz / cpu + 1)); for z in nz * c / cpu..nz * (c + 1) / cpu { for y in 0..ny { for x in 0..nx { l.push(-at(o + Vec3::new(x as f32, y as f32, z as f32) * h)); } } } l }) }).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect());
     let mut m = nets(&g, [nx, ny, nz], o, h, 0.0);
     if m.faces.is_empty() { return Err("nothing was left of the shapes".into()); }
