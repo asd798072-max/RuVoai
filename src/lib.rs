@@ -505,7 +505,7 @@ impl App {
         Area::new(Id::new("python_runner_button")).order(Order::Foreground)
             .anchor(Align2::RIGHT_BOTTOM, vec2(-12.0, -58.0))
             .show(ctx, |ui| {
-                if primary(ui, "Python") { self.python_open = true; }
+                if primary(ui, "Python").clicked() { self.python_open = true; }
             });
         if !self.python_open { return; }
         let mut open = true;
