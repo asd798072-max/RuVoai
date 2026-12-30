@@ -12,7 +12,43 @@ pub enum Shading { Wire, Solid, Material }
 pub struct Geo { pub tri: Vec<f32>, pub batches: Vec<(u16, i32, i32)>, pub lines: Vec<f32> }
 const STRIDE: usize = 9; // pos3 normal3 uv2 mask1
 
+// Keep a single exceptionally dense AI-generated object from allocating an
+// unbounded CPU vertex buffer or uploading an oversized buffer to mobile GPUs.
+#[cfg(target_os = "android")]
+const MAX_VIEW_TRIANGLES: usize = 40_000;
+#[cfg(not(target_os = "android"))]
+const MAX_VIEW_TRIANGLES: usize = 300_000;
+
+/// A viewport-only triangle sample. The editable source mesh is never changed.
+/// Sampling is deliberately cheap and bounded; expensive topology decimation
+/// on a low-memory phone can be more dangerous than drawing fewer triangles.
+fn viewport_mesh(m: &Mesh, limit: usize) -> Mesh {
+    let total = m.tri_count();
+    if total <= limit { return m.clone(); }
+    let stride = total.div_ceil(limit.max(1));
+    let mut faces = Vec::with_capacity(limit.min(total));
+    let mut index = 0usize;
+    for f in &m.faces {
+        for tri in m.triangulate_face(f) {
+            if index % stride == 0 && faces.len() < limit {
+                let mut out = Face::new(&tri.map(|c| f.v[c]));
+                out.mat = f.mat;
+                out.smooth = f.smooth;
+                out.uv = tri.iter().map(|c| f.uv[*c]).collect();
+                faces.push(out);
+            }
+            index += 1;
+        }
+    }
+    Mesh { pos: m.pos.clone(), faces, loose: Vec::new(), crease: Vec::new() }
+}
+
 pub fn geo(m: &Mesh, angle: f32, mask: Option<&[f32]>, lines: bool) -> Geo {
+    let triangles = m.tri_count();
+    if triangles > MAX_VIEW_TRIANGLES {
+        let reduced = viewport_mesh(m, MAX_VIEW_TRIANGLES);
+        return geo(&reduced, angle, None, false);
+    }
     let cn = corner_normals(m, angle);
     let mut g = Geo { tri: Vec::with_capacity(m.tri_count() * 3 * STRIDE), ..Default::default() };
     let mut order: Vec<usize> = (0..m.faces.len()).collect();

@@ -98,6 +98,11 @@ pub fn sculpt(l: &[Blob], blend: f32, detail: u32, bumps: f32, bump_size: f32, s
     let (nx, ny, nz) = (d.x as usize, d.y as usize, d.z as usize);
     // Bound the voxel field before allocating it. A very long or oversized AI
     // sculpt can otherwise request an enormous 3-D grid and take down Android.
+    // A12-class phones need a tighter peak-memory ceiling: the voxel field,
+    // surface extraction and final mesh coexist during this operation.
+    #[cfg(target_os = "android")]
+    const MAX_SCULPT_CELLS: usize = 1_200_000;
+    #[cfg(not(target_os = "android"))]
     const MAX_SCULPT_CELLS: usize = 4_000_000;
     let cells = nx.checked_mul(ny).and_then(|n| n.checked_mul(nz))
         .ok_or("this sculpt is too large to calculate safely. Reduce its size or detail")?;
