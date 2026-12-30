@@ -7,6 +7,12 @@ use std::sync::{atomic::{AtomicU64, Ordering}, Arc};
 
 static NEXT: AtomicU64 = AtomicU64::new(1);
 pub fn new_id() -> u64 { NEXT.fetch_add(1, Ordering::Relaxed) }
+/// Keeps IDs created in an isolated worker above every ID already present in its scene.
+pub fn reserve_ids_after(objects: &[Object]) {
+    if let Some(max) = objects.iter().map(|o| o.id).max() {
+        NEXT.fetch_max(max.saturating_add(1), Ordering::Relaxed);
+    }
+}
 
 /// Encoded image (PNG/JPEG/...), stored in the project as base64.
 #[derive(Serialize, Deserialize, Debug)]

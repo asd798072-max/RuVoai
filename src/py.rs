@@ -468,6 +468,7 @@ pub fn worker(folder: String) -> bool {
         Ok(job) => job,
         Err(_) => return false,
     };
+    crate::scene::reserve_ids_after(&scene.objects);
     let _ = fs::write(&phase, "Python interpreter startup and script execution");
     let result = thread::Builder::new().name("python-engine".into()).stack_size(96 << 20)
         .spawn(move || work_local(&code, scene))
@@ -553,6 +554,7 @@ fn collect(mut out: Value, d: Desk, from: Vec<Object>, sky: crate::light::Sky) -
 }
 /// Takes a finished script over into the scene, leaving alone whatever the user changed meanwhile.
 pub fn adopt(s: &mut Scene, m: &Made) -> Vec<u64> {
+    crate::scene::reserve_ids_after(&m.objects);
     let mut touched = vec![];
     s.objects.retain(|o| !m.gone.contains(&o.id));
     for o in &m.objects {
