@@ -1090,7 +1090,7 @@ mod dedicated_workflow_tests {
             "preset": "Leather",
             "roughness": 0.72
         }));
-        assert!(material.is_ok(), "dedicated texture tool must apply a real material: {material:?}");
+        assert!(material.is_ok(), "dedicated texture tool must apply a real material: {}", material.err().unwrap_or_default());
         assert!(ed.scene.objects[0].mats.iter().any(|m| m.tex.is_some()), "material texture must be stored on the object");
 
         let rig = run(&mut ed, "rig", &json!({
@@ -1100,7 +1100,7 @@ mod dedicated_workflow_tests {
                 { "name": "Head", "from": [0, 0, 1], "to": [0, 0, 2], "parent": "Root" }
             ]
         }));
-        assert!(rig.is_ok(), "dedicated rig tool must create skin and bones: {rig:?}");
+        assert!(rig.is_ok(), "dedicated rig tool must create skin and bones: {}", rig.err().unwrap_or_default());
         assert!(ed.scene.objects[0].skin.is_some(), "rig must attach a real skin");
 
         let animation = run(&mut ed, "animate", &json!({
@@ -1108,7 +1108,7 @@ mod dedicated_workflow_tests {
             "looped": true,
             "keys": [{ "time": 0 }, { "time": 1, "turn": [0, 15, 0] }]
         }));
-        assert!(animation.is_ok(), "dedicated animate tool must create keyframes: {animation:?}");
+        assert!(animation.is_ok(), "dedicated animate tool must create keyframes: {}", animation.err().unwrap_or_default());
         assert_eq!(ed.scene.objects[0].keys.len(), 2);
         assert!(ed.anim, "animation tool should enter the timeline preview");
     }
