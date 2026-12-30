@@ -1137,7 +1137,7 @@ impl App {
         let mut open = true;
         if self.set.link_key.is_empty() { self.set.link_key = link::new_key(); }
         Window::new(RichText::new("RuVoai   /   Connect AI").font(bold(16.0))).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).max_height((ctx.screen_rect().height()-36.).max(160.)).open(&mut open).show(ctx, |ui| {
-            ScrollArea::vertical().id_salt("connect-ai-scroll").max_height((ctx.screen_rect().height()-100.).max(120.)).auto_shrink([false,false]).show(ui, |ui| {
+            ScrollArea::vertical().id_salt("connect-ai-scroll").max_height((ctx.screen_rect().height()-140.).max(120.)).min_scrolled_height(120.).auto_shrink([false,false]).show(ui, |ui| {
             ui.set_width((ctx.screen_rect().width() - 40.0).min(460.0));
             ui.add_space(4.0);
             egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.,HOT)).inner_margin(10.).corner_radius(9.).show(ui,|ui|{
