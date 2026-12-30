@@ -123,17 +123,26 @@ jobs:
             source "$HOME/.cargo/env"
             cargo update
       - run:
-          name: Configure persistent Android signing key
+          name: Configure Android signing key
           command: |
             set -euo pipefail
-            if [ -z "${RUVOAI_KEYSTORE_BASE64:-}" ] || [ -z "${RUVOAI_KEYSTORE_PASS:-}" ]; then
-              echo "Missing RUVOAI_KEYSTORE_BASE64 or RUVOAI_KEYSTORE_PASS. Add both as CircleCI project environment variables."
-              exit 1
+            if [ -n "${RUVOAI_KEYSTORE_BASE64:-}" ] && [ -n "${RUVOAI_KEYSTORE_PASS:-}" ]; then
+              echo "$RUVOAI_KEYSTORE_BASE64" | base64 --decode > /tmp/ruvoai-release.jks
+              keytool -list -keystore /tmp/ruvoai-release.jks -storepass "$RUVOAI_KEYSTORE_PASS" -alias ruvoai >/dev/null
+              echo 'export KEYSTORE=/tmp/ruvoai-release.jks' >> "$BASH_ENV"
+              echo 'export KEYSTORE_PASS="$RUVOAI_KEYSTORE_PASS"' >> "$BASH_ENV"
+              echo "Using configured production signing keystore."
+            else
+              echo "Signing secrets are absent; generating a temporary debug keystore for this build."
+              keytool -genkeypair -noprompt \
+                -keystore /tmp/ruvoai-debug.jks \
+                -storepass android -keypass android \
+                -alias ruvoai \
+                -dname "CN=RuVoai Debug" \
+                -keyalg RSA -keysize 2048 -validity 1
+              echo 'export KEYSTORE=/tmp/ruvoai-debug.jks' >> "$BASH_ENV"
+              echo 'export KEYSTORE_PASS=android' >> "$BASH_ENV"
             fi
-            echo "$RUVOAI_KEYSTORE_BASE64" | base64 --decode > /tmp/ruvoai-release.jks
-            keytool -list -keystore /tmp/ruvoai-release.jks -storepass "$RUVOAI_KEYSTORE_PASS" -alias ruvoai >/dev/null
-            echo 'export KEYSTORE=/tmp/ruvoai-release.jks' >> "$BASH_ENV"
-            echo 'export KEYSTORE_PASS="$RUVOAI_KEYSTORE_PASS"' >> "$BASH_ENV"
       - run:
           name: Build and sign Android APK
           command: |
