@@ -54,14 +54,14 @@ export class Room extends DurableObject<Env> {
     // Reject oversized requests before buffering their body, then enforce the limit
     // again after reading in case the sender omitted or misstated Content-Length.
     const declared = Number(req.headers.get("Content-Length") ?? 0);
-    if (Number.isFinite(declared) && declared > MAX_BODY) return new Response("Too large\\n", { status: 413 });
+    if (Number.isFinite(declared) && declared > MAX_BODY) return new Response("Too large\n", { status: 413 });
     const body = await req.text();
-    if (new TextEncoder().encode(body).byteLength > MAX_BODY) return new Response("Too large\\n", { status: 413 });
+    if (new TextEncoder().encode(body).byteLength > MAX_BODY) return new Response("Too large\n", { status: 413 });
     const from = caller(req);
     let msg: Rpc | Rpc[];
     try { msg = JSON.parse(body); } catch { return Response.json(fail(null, -32700, "Invalid JSON"), { status: 400 }); }
     const requests = Array.isArray(msg) ? msg : [msg];
-    if (requests.length > 64) return new Response("Batch too large\\n", { status: 413 });
+    if (requests.length > 64) return new Response("Batch too large\n", { status: 413 });
     // A single malformed/failed request must not discard successful replies in a batch.
     const out = (await Promise.all(requests.map(async (m) => {
       try { return await this.rpc(m, from); }
