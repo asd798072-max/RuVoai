@@ -22,7 +22,10 @@ final class Core {
     /** Synchronously asks the isolated :python process to run one saved job. */
     static boolean pythonJob(String folder) {
         final android.content.Context context = application;
-        if (context == null) return false;
+        if (context == null) {
+            android.util.Log.e("RuVoai", "Python job requested before application context was attached");
+            return false;
+        }
         final java.util.concurrent.CountDownLatch connected = new java.util.concurrent.CountDownLatch(1);
         final android.os.IBinder[] endpoint = new android.os.IBinder[1];
         android.content.ServiceConnection link = new android.content.ServiceConnection() {
@@ -30,19 +33,47 @@ final class Core {
                 endpoint[0] = service;
                 connected.countDown();
             }
-            @Override public void onServiceDisconnected(android.content.ComponentName name) { }
+            @Override public void onServiceDisconnected(android.content.ComponentName name) {
+                endpoint[0] = null;
+                connected.countDown();
+                android.util.Log.e("RuVoai", "Isolated Python service disconnected: " + name);
+            }
+            @Override public void onBindingDied(android.content.ComponentName name) {
+                endpoint[0] = null;
+                connected.countDown();
+                android.util.Log.e("RuVoai", "Isolated Python service binding died: " + name);
+            }
+            @Override public void onNullBinding(android.content.ComponentName name) {
+                endpoint[0] = null;
+                connected.countDown();
+                android.util.Log.e("RuVoai", "Isolated Python service returned a null binding: " + name);
+            }
         };
         android.content.Intent intent = new android.content.Intent(context, PythonService.class);
         boolean bound = false;
         try {
             bound = context.bindService(intent, link, android.content.Context.BIND_AUTO_CREATE);
-            if (!bound || !connected.await(20, java.util.concurrent.TimeUnit.SECONDS)) return false;
+            if (!bound) {
+                android.util.Log.e("RuVoai", "Could not bind isolated Python service");
+                return false;
+            }
+            if (!connected.await(20, java.util.concurrent.TimeUnit.SECONDS)) {
+                android.util.Log.e("RuVoai", "Timed out waiting 20 seconds for isolated Python service connection");
+                return false;
+            }
+            if (endpoint[0] == null || !endpoint[0].isBinderAlive()) {
+                android.util.Log.e("RuVoai", "Isolated Python service connected without a live Binder");
+                return false;
+            }
             android.os.Parcel data = android.os.Parcel.obtain();
             android.os.Parcel reply = android.os.Parcel.obtain();
             try {
                 data.writeInterfaceToken("app.real.studio.Python");
                 data.writeString(folder);
-                if (!endpoint[0].transact(android.os.IBinder.FIRST_CALL_TRANSACTION, data, reply, 0)) return false;
+                if (!endpoint[0].transact(android.os.IBinder.FIRST_CALL_TRANSACTION, data, reply, 0)) {
+                    android.util.Log.e("RuVoai", "Isolated Python Binder rejected the job transaction");
+                    return false;
+                }
                 reply.readException();
                 return reply.readInt() != 0;
             } finally {
@@ -51,9 +82,10 @@ final class Core {
             }
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            android.util.Log.e("RuVoai", "Interrupted while waiting for isolated Python service", e);
             return false;
         } catch (android.os.RemoteException | RuntimeException e) {
-            android.util.Log.e("RuVoai", "Isolated Python worker stopped", e);
+            android.util.Log.e("RuVoai", "Isolated Python worker stopped or Binder transaction failed", e);
             return false;
         } finally {
             if (bound) try { context.unbindService(link); } catch (IllegalArgumentException ignored) { }
