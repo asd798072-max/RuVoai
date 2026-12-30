@@ -23,8 +23,13 @@ jobs:
 
       - name: Import upstream source
         run: |
-          git clone --depth 1 https://github.com/imnotnathan99-dev/RuForma-Studio.git /tmp/ruforma
-          rsync -a --exclude='/.git/' --exclude='/.github/' --exclude='/README.md' /tmp/ruforma/ ./
+          git clone --branch v1.0.34 --depth 1 https://github.com/imnotnathan99-dev/RuForma-Studio.git /tmp/ruforma
+          rsync -a --exclude='/.git/' --exclude='/.github/' --exclude='/README.md' --exclude='/docs/' --exclude='/assets/sounds.bin' --exclude='/assets/SOUNDS.md' /tmp/ruforma/ ./
+
+          # Keep RuVoai's Android application ID and public product name.
+          sed -i 's/package="app.real.studio"/package="com.ruvoai.studio"/; s/android:label="RuForma Studio"/android:label="RuVoai"/; s/android:name=".MainActivity"/android:name="app.real.studio.MainActivity"/; s/android:name=".UpdateReceiver"/android:name="app.real.studio.UpdateReceiver"/; s/android:name=".PythonService"/android:name="app.real.studio.PythonService"/; s/android:name=".Stay"/android:name="app.real.studio.Stay"/' android/AndroidManifest.xml
+          sed -i 's/RuForma Studio/RuVoai/g' android/build.sh
+          grep -rlI 'RuForma Studio' src android/res | xargs -r sed -i 's/RuForma Studio/RuVoai/g'
 
       - name: Commit imported source to main
         run: |
