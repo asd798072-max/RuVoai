@@ -56,7 +56,7 @@ fn touch(phase: i32, id: u64, x: f32, y: f32) {
         }
         let physical = pos2(x, y) / a.scale;
         let phase = [TouchPhase::Start, TouchPhase::Move, TouchPhase::End, TouchPhase::Cancel][phase.clamp(0, 3) as usize];
-        if a.app.stage == crate::Stage::Editor && !a.app.donations.open && a.app.view.pad_event(id, phase, physical) {
+        if a.app.stage == crate::Stage::Editor && a.app.view.pad_event(id, phase, physical) {
             a.ctx.request_repaint();
             return;
         }
