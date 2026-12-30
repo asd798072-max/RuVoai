@@ -398,6 +398,7 @@ fn remote(code: &str, mut scene: Scene) -> R<Made> {
     scene.car = None;
     let dir = crate::files::scratch(&format!("python-{}", crate::scene::new_id())).ok_or("could not create a Python work folder")?;
     fs::create_dir_all(&dir).map_err(|e| format!("could not create Python work folder: {e}"))?;
+    let from = scene.objects.clone();
     let input = dir.join("in");
     let partial = dir.join("in.partial");
     {
@@ -428,9 +429,29 @@ fn remote(code: &str, mut scene: Scene) -> R<Made> {
 
     let result = fs::File::open(dir.join("out"))
         .map_err(|e| format!("Python worker did not return a result: {e}"))
-        .and_then(|file| serde_json::from_reader::<_, R<Made>>(BufReader::new(file)).map_err(|e| format!("Python worker returned an unreadable result: {e}")))?;
+        .and_then(|file| serde_json::from_reader::<_, R<WorkerMade>>(BufReader::new(file)).map_err(|e| format!("Python worker returned an unreadable result: {e}")))?
+        .map(|w| Made { objects: w.objects, gone: w.gone, steps: w.steps, said: w.said, active: w.active, length: w.length, sky: w.sky, from, thing: w.thing });
     let _ = fs::remove_dir_all(&dir);
     result
+}
+
+#[derive(Serialize, Deserialize)]
+struct WorkerMade {
+    objects: Vec<Object>,
+    gone: Vec<u64>,
+    steps: Vec<Value>,
+    said: String,
+    active: Option<u64>,
+    length: Option<u32>,
+    sky: Option<crate::light::Sky>,
+    thing: Option<String>,
+}
+
+fn same_object(a: &Object, b: &Object) -> bool {
+    Arc::ptr_eq(&a.mesh, &b.mesh)
+        && (&a.name, a.pos, a.rot, a.scale, a.visible, a.attach, a.smooth_angle, a.lamp) == (&b.name, b.pos, b.rot, b.scale, b.visible, b.attach, b.smooth_angle, b.lamp)
+        && a.mods == b.mods && a.keys == b.keys && a.mats.len() == b.mats.len()
+        && a.mats.iter().zip(&b.mats).all(|(x, y)| (&x.name, x.color, x.metallic, x.roughness, x.emission) == (&y.name, y.color, y.metallic, y.roughness, y.emission))
 }
 
 #[cfg(target_os = "android")]
@@ -452,7 +473,13 @@ pub fn worker(folder: String) -> bool {
         .spawn(move || work_local(&code, scene))
         .ok()
         .and_then(|thread| thread.join().ok())
-        .unwrap_or_else(|| Err("Python worker thread stopped unexpectedly. The live scene was not changed.".into()));
+        .unwrap_or_else(|| Err("Python worker thread stopped unexpectedly. The live scene was not changed.".into()))
+        .map(|m| {
+            // Unchanged meshes are already present in the editor process. Send only the
+            // changed/new objects; this avoids serializing the entire city twice.
+            let objects = m.objects.into_iter().filter(|o| !m.from.iter().find(|f| f.id == o.id).is_some_and(|f| same_object(f, o))).collect();
+            WorkerMade { objects, gone: m.gone, steps: m.steps, said: m.said, active: m.active, length: m.length, sky: m.sky, thing: m.thing }
+        });
     let _ = fs::write(&phase, "writing the complete scene result");
     let partial = dir.join("out.partial");
     let output = (|| -> Result<(), String> {
@@ -526,11 +553,10 @@ fn collect(mut out: Value, d: Desk, from: Vec<Object>, sky: crate::light::Sky) -
 }
 /// Takes a finished script over into the scene, leaving alone whatever the user changed meanwhile.
 pub fn adopt(s: &mut Scene, m: &Made) -> Vec<u64> {
-    let same = |a: &Object, b: &Object| Arc::ptr_eq(&a.mesh, &b.mesh) && (&a.name, a.pos, a.rot, a.scale, a.visible, a.attach, a.smooth_angle, a.lamp) == (&b.name, b.pos, b.rot, b.scale, b.visible, b.attach, b.smooth_angle, b.lamp) && a.mods == b.mods && a.keys == b.keys && a.mats.len() == b.mats.len() && a.mats.iter().zip(&b.mats).all(|(x, y)| (&x.name, x.color, x.metallic, x.roughness, x.emission) == (&y.name, y.color, y.metallic, y.roughness, y.emission));
     let mut touched = vec![];
     s.objects.retain(|o| !m.gone.contains(&o.id));
     for o in &m.objects {
-        if m.from.iter().find(|f| f.id == o.id).is_some_and(|f| same(f, o)) { continue; }
+        if m.from.iter().find(|f| f.id == o.id).is_some_and(|f| same_object(f, o)) { continue; }
         let mut o = o.clone();
         match s.objects.iter().position(|x| x.id == o.id) { Some(i) => { let (parent, joint) = (o.attach, s.objects[i].joint); o.attach = parent; o.joint = joint; s.objects[i] = o.clone(); } None => { o.name = s.unique_name(&o.name); s.objects.push(o.clone()); } }
         touched.push(o.id);

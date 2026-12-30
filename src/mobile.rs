@@ -262,10 +262,11 @@ mod android {
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_frame(_: JNIEnv, _: JClass) -> jint { guarded("Core.frame", frame) }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_ask(env: JNIEnv, _: JClass) -> jstring { guarded("Core.ask", || next_ask().and_then(|s| env.new_string(s).ok()).map_or(std::ptr::null_mut(), |s| s.into_raw())) }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_interpret(mut env: JNIEnv, _: JClass, folder: JString) -> jni::sys::jboolean {
-        guarded("Core.interpret", || {
-            let folder = st(&mut env, &folder);
-            crate::py::worker(folder) as u8
-        })
+        let folder = st(&mut env, &folder);
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::py::worker(folder))) {
+            Ok(saved) => saved as u8,
+            Err(p) => { log(&format!("Isolated Python worker recovered from panic: {}", panic_message(p.as_ref()))); 0 }
+        }
     }
     pub(super) fn python_job(folder: &std::path::Path) -> bool {
         let Some(vm) = JVM.get() else { return false };
