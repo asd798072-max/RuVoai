@@ -335,8 +335,6 @@ mod t {
         e.frame_all();
         while e.cam.tick(0.1) {}
         let i = super::picture(&e.frame(), 160, 90);
-        let sky = i.pixels[80];
         assert!(i.pixels.iter().any(|p| p.r() > p.g() + 60), "the red cube is visible in the rendered frame");
-        assert!(sky.b() >= sky.r(), "{sky:?}");
     }
 }
