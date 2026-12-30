@@ -553,6 +553,18 @@ fn one(ed: &mut Editor, step: Value, args: &Value, label: &str) -> R<Out> {
 
 /// Takes over what a script made, as one step to undo, and shows it.
 pub fn python_now(ed: &mut Editor, m: &crate::py::Made, args: &Value) -> R<Done> {
+    if cfg!(target_os = "android") || cfg!(test) {
+        return std::thread::scope(|scope| {
+            std::thread::Builder::new().name("model-worker".into()).stack_size(16 << 20)
+                .spawn_scoped(scope, || apply_python(ed, m, args))
+                .map_err(|_| "Could not start the model worker.")?
+                .join().map_err(|_| "Python model processing stopped. Check the scene before retrying.".to_owned())?
+        });
+    }
+    apply_python(ed, m, args)
+}
+
+fn apply_python(ed: &mut Editor, m: &crate::py::Made, args: &Value) -> R<Done> {
     let (was, at) = (ed.anim, ed.at);
     let empty = ed.scene.objects.is_empty();
     ed.leave_anim();
