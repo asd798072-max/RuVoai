@@ -1,4 +1,4 @@
-//! Outbound connection to the user's MCP Worker (see the mcp folder). Nothing listens on this computer.
+//! Outbound connection to the user's RuCore-MCP Worker. Nothing listens on this computer.
 use std::{net::{TcpStream, ToSocketAddrs}, sync::{mpsc::*, Arc, Mutex}, time::{Duration, Instant}};
 use tungstenite::{client::IntoClientRequest, http::HeaderValue, Error, Message};
 
@@ -6,7 +6,7 @@ pub struct Ask { pub id: String, pub tool: String, pub args: serde_json::Value, 
     pub from: String, pub at: Instant, /// A file that came with it.
     pub blob: Vec<u8> }
 /// Where RuVoai connects unless the user runs a Worker of their own.
-pub const HOST: &str = "ruforma-mcp.imo-ruforma.workers.dev";
+pub const HOST: &str = "rucore-mcp.asd798072.workers.dev";
 /// The everyday name of an AI, from the name its connector gives. It is only a claim, so the private link is what keeps others out.
 pub fn who(s: &str) -> String {
     let l = s.to_lowercase();
