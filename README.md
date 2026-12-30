@@ -6,6 +6,8 @@ RuVoai is a Rust-based 3D modeling and sculpting studio derived from RuForma Stu
 
 The upstream application source and assets have been imported. RuVoai-specific improvements are being developed directly on the `main` branch. Changes are being validated incrementally; a successful source import does not by itself mean every platform build is ready.
 
+The core application baseline is pinned to RuForma Studio `v1.0.34`; the product name and Android application identity are RuVoai.
+
 ## AI integration (MCP)
 
 RuVoai includes an MCP bridge implementation:
