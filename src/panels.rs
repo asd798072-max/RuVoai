@@ -481,17 +481,12 @@ impl Panels {
         ui.add_space(4.0);
         ui.add(Label::new(RichText::new("Hold Ctrl to push in, Shift to smooth. Drag outside the model to look around.").color(DIM)).wrap());
         head(ui, "Mask");
-        ui.horizontal(|ui| {
-            if btn(ui, "Clear").on_hover_text("Remove the sculpt protection mask from every vertex").clicked() { ed.clear_sculpt_mask(); }
-            if btn(ui, "Invert").on_hover_text("Protect unmasked vertices and release masked vertices").clicked() { *act = Some(C::Invert); }
-        });
+        ui.horizontal(|ui| { if btn(ui, "Clear").clicked() { *act = Some(C::None); } if btn(ui, "Invert").clicked() { *act = Some(C::Invert); } });
         head(ui, "Detail");
-        let (n, faces, triangles) = ed.active().map(|o| (o.mesh.pos.len(), o.mesh.faces.len(), o.mesh.faces.iter().map(|f| f.v.len().saturating_sub(2)).sum::<usize>())).unwrap_or_default();
-        let masked = if n == 0 { 0 } else { ed.mask.iter().filter(|v| **v > 0.001).count() };
-        ui.label(RichText::new(format!("{n} vertices · {faces} faces · {triangles} triangles")).color(DIM));
-        ui.label(RichText::new(format!("{masked} masked vertices")).color(DIM).small());
+        let n = ed.active().map(|o| o.mesh.pos.len()).unwrap_or(0);
+        ui.label(RichText::new(format!("{n} vertices")).color(DIM));
         ui.horizontal(|ui| {
-            if ui.add_enabled(n < 120_000, Button::new("Subdivide")).clicked() { ed.push("Subdivide"); if let Some(o) = ed.active_mut() { o.mesh = std::sync::Arc::new(catmull_clark(&o.mesh)); o.prim = None; } ed.clear_sculpt_mask(); }
+            if ui.add_enabled(n < 120_000, Button::new("Subdivide")).clicked() { ed.push("Subdivide"); if let Some(o) = ed.active_mut() { o.mesh = std::sync::Arc::new(catmull_clark(&o.mesh)); o.prim = None; } ed.mask.clear(); }
             if btn(ui, "Remesh").on_hover_text("Rebuild with even quads").clicked() { *act = Some(C::Remesh); }
         });
     }

@@ -816,11 +816,6 @@ impl Editor {
         if let Some(o) = self.active() { self.esel = if on { Sel::all(&o.mesh) } else { Sel::none(&o.mesh) }; }
         if self.mode == Mode::Sculpt { self.mask.clear(); self.mask_ver += 1; }
     }
-    /// Clear the temporary sculpt protection mask and invalidate the viewport mask cache.
-    pub fn clear_sculpt_mask(&mut self) {
-        self.mask.clear();
-        self.mask_ver = self.mask_ver.wrapping_add(1);
-    }
     pub fn invert_sel(&mut self) {
         if self.mode == Mode::Object { self.sel = self.scene.objects.iter().filter(|o| o.visible && !self.sel.contains(&o.id)).map(|o| o.id).collect(); return; }
         if self.mode == Mode::Sculpt { self.mask.iter_mut().for_each(|m| *m = 1.0 - *m); self.mask_ver += 1; return; }
@@ -1078,19 +1073,6 @@ mod t {
         e.modal_update(p0 + Vec2::new(60., 0.), size, false, false);
         let p1 = e.cam.project(e.active().unwrap().pos, size).unwrap();
         assert!((p1 - p0 - Vec2::new(60., 0.)).length() < 0.5, "{p0} {p1}");
-    }
-    #[test]
-    fn sculpt_mask_clear_and_invert_update_viewport_revision() {
-        let mut e = ed();
-        e.set_mode(Mode::Sculpt);
-        e.mask = vec![0.0, 0.25, 1.0];
-        let before = e.mask_ver;
-        e.invert_sel();
-        assert_eq!(e.mask, vec![1.0, 0.75, 0.0]);
-        assert_eq!(e.mask_ver, before.wrapping_add(1));
-        e.clear_sculpt_mask();
-        assert!(e.mask.is_empty());
-        assert_eq!(e.mask_ver, before.wrapping_add(2));
     }
     #[test]
     fn picking_and_modes() {
