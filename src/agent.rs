@@ -80,7 +80,7 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
             ed.snap_edge = enabled && edges;
             ed.snap_face = enabled && faces;
             ed.snap_step = step;
-            Ok(Out::Text(format!("Snapping {}. Grid increment: {}. Vertex snapping: {}.", if enabled {"enabled"} else {"disabled"}, step, if ed.snap_vert {"on"} else {"off"})))
+            Ok(Out::Text(format!("Snapping {}. Grid increment: {}. Targets — vertices: {}, edges: {}, faces: {}.", if enabled {"enabled"} else {"disabled"}, step, if ed.snap_vert {"on"} else {"off"}, if ed.snap_edge {"on"} else {"off"}, if ed.snap_face {"on"} else {"off"})))
         }
         "sculpt_brush" => {
             let object = args.get("object").and_then(Value::as_str).map(str::to_owned);
