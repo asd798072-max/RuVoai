@@ -1067,6 +1067,36 @@ fn half(i: &egui::ColorImage) -> egui::ColorImage {
 }
 
 #[cfg(test)]
+mod sculpt_tool_tests {
+    use super::*;
+
+    #[test]
+    fn direct_sculpt_tool_runs_transactionally_on_model_worker() {
+        let mut ed = Editor::new(Scene::default());
+        let result = run(&mut ed, "sculpt", &json!({
+            "name": "Direct sculpt test",
+            "shapes": [
+                { "form": "Ball", "at": [0, 0, 1], "size": [2, 2, 2] },
+                { "form": "Ball", "at": [0.65, 0, 1], "size": [1, 1, 1] }
+            ],
+            "blend": 0.25,
+            "detail": 32,
+            "smooth": true
+        })).expect("direct MCP sculpt should run");
+
+        assert!(matches!(result, Out::Text(_) | Out::Pic(_, _)));
+        assert_eq!(ed.scene.objects.len(), 1);
+        let mesh = &ed.scene.objects[0].mesh;
+        mesh.check();
+        assert!(mesh.is_closed(), "direct sculpt must produce a closed mesh");
+        assert!(mesh.volume().abs() > 0.01, "direct sculpt must produce a solid volume");
+
+        ed.undo();
+        assert!(ed.scene.objects.is_empty(), "the sculpt must be one undoable transaction");
+    }
+}
+
+#[cfg(test)]
 mod t {
     use super::*;
     fn go(ed: &mut Editor, v: Value) -> R<String> { match run(ed, "build", &json!({ "steps": v }))? { Out::Text(s) | Out::Pic(s, _) => Ok(s), _ => panic!() } }
