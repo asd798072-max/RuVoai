@@ -335,8 +335,9 @@ pub fn run(code: String, scene: Scene) -> mpsc::Receiver<R<Made>> {
     let (tx, rx) = mpsc::channel();
     let door = DOOR.get_or_init(|| {
         let (a, b) = mpsc::channel::<Ask>();
-        std::thread::Builder::new().name("python".into()).stack_size(96 << 20).spawn(move || for (code, scene, tx) in b {
+        std::thread::Builder::new().name("python-client".into()).stack_size(if cfg!(target_os = "android") { 12 << 20 } else { 96 << 20 }).spawn(move || for (code, scene, tx) in b {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&code, scene))).unwrap_or_else(|_| Err("The script broke something inside RuForma Studio. Nothing was changed. Try doing it another way.".into()));
+            DESK.take(); // Release retained geometry after every completed or failed script.
             let _ = tx.send(r);
         }).expect("no thread for Python");
         Mutex::new(a)
