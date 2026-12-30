@@ -1136,7 +1136,8 @@ impl App {
         if !self.link_open { return; }
         let mut open = true;
         if self.set.link_key.is_empty() { self.set.link_key = link::new_key(); }
-        Window::new(RichText::new("RuVoai   /   Connect AI").font(bold(16.0))).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).max_height((ctx.screen_rect().height()-36.).max(160.)).open(&mut open).show(ctx, |ui| {\n            ScrollArea::vertical().id_salt("connect-ai-scroll").max_height((ctx.screen_rect().height()-100.).max(120.)).auto_shrink([false,false]).show(ui, |ui| {
+        Window::new(RichText::new("RuVoai   /   Connect AI").font(bold(16.0))).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, Vec2::ZERO).max_height((ctx.screen_rect().height()-36.).max(160.)).open(&mut open).show(ctx, |ui| {
+            ScrollArea::vertical().id_salt("connect-ai-scroll").max_height((ctx.screen_rect().height()-100.).max(120.)).auto_shrink([false,false]).show(ui, |ui| {
             ui.set_width((ctx.screen_rect().width() - 40.0).min(460.0));
             ui.add_space(4.0);
             egui::Frame::new().fill(PANEL).stroke(Stroke::new(1.,HOT)).inner_margin(10.).corner_radius(9.).show(ui,|ui|{
@@ -1183,7 +1184,7 @@ impl App {
                 ui.hyperlink_to("Deploy on Cloudflare","https://deploy.workers.cloudflare.com/?url=https://github.com/asd798072-max/RuVoai/tree/main/mcp");
                 ui.label("2. If importing manually, choose app-build-1.0.13 and set the root directory to mcp. Keep both Durable Object bindings.");
                 ui.label("3. Paste the deployed workers.dev URL below and switch server. Copy the new private MCP link into your AI.");
-                ui.hyperlink_to("Worker source and setup guide","https://github.com/imnotnathan99-dev/RuForma-Studio/tree/app-build-1.0.13/mcp");
+                ui.hyperlink_to("Worker source and setup guide","https://github.com/asd798072-max/RuVoai/tree/main/mcp");
                 ui.add(TextEdit::singleline(&mut address).hint_text("https://my-studio.account.workers.dev").desired_width(f32::INFINITY).margin(vec2(8.,7.)));
             }
             ctx.data_mut(|d| d.insert_temp(form,(custom,address.clone())));
