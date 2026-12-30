@@ -816,7 +816,12 @@ impl Editor {
         if let Some(o) = self.active() { self.esel = if on { Sel::all(&o.mesh) } else { Sel::none(&o.mesh) }; }
         if self.mode == Mode::Sculpt { self.mask.clear(); self.mask_ver += 1; }
     }
-    /// Clear the temporary sculpt protection mask and invalidate the viewport mask cache.\n    pub fn clear_sculpt_mask(&mut self) {\n        self.mask.clear();\n        self.mask_ver = self.mask_ver.wrapping_add(1);\n    }\n    pub fn invert_sel(&mut self) {
+    /// Clear the temporary sculpt protection mask and invalidate the viewport mask cache.
+    pub fn clear_sculpt_mask(&mut self) {
+        self.mask.clear();
+        self.mask_ver = self.mask_ver.wrapping_add(1);
+    }
+    pub fn invert_sel(&mut self) {
         if self.mode == Mode::Object { self.sel = self.scene.objects.iter().filter(|o| o.visible && !self.sel.contains(&o.id)).map(|o| o.id).collect(); return; }
         if self.mode == Mode::Sculpt { self.mask.iter_mut().for_each(|m| *m = 1.0 - *m); self.mask_ver += 1; return; }
         let Some(m) = self.active().map(|o| o.mesh.clone()) else { return };
