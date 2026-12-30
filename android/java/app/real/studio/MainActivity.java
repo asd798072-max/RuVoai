@@ -63,6 +63,8 @@ public final class MainActivity extends Activity {
                 StringBuilder details = new StringBuilder();
                 details.append("Previous process exit: ")
                     .append(info.getDescription()).append("\n")
+                    .append("Process name: ").append(info.getProcessName()).append("\n")
+                    .append("Process ID: ").append(info.getPid()).append("\n")
                     .append("Reason code: ").append(info.getReason()).append("\n")
                     .append("Status: ").append(info.getStatus()).append("\n")
                     .append("Timestamp: ").append(info.getTimestamp()).append("\n");
