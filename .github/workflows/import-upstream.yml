@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - .github/workflows/import-upstream.yml
+      - README.md
 
 permissions:
   contents: write
