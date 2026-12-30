@@ -39,7 +39,6 @@ impl App {
                 ui.label("Applies to future AI edits");
             });
             if width<580. {ui.spacing_mut().item_spacing.x=2.;}
-            if ui.button(RichText::new(if width<670. {"Donate"} else {"Donations"}).color(HOT)).clicked(){self.donations.open=true;}
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x=4.;
                 if icon(ui,ph::CORNERS_OUT,self.fullscreen,32.,"Fullscreen (F11)").clicked() {
