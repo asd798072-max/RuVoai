@@ -79,6 +79,14 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
             if let Some(t) = args.get("time").filter(|t| !t.is_null()) { ed.fx_t = t.as_f64().filter(|t| (0.0..=600.0).contains(t)).ok_or("time must be from 0 to 600 seconds")?; ed.fx_play = false; if ed.anim { let n = ed.scene.clip.length as f32; let f = ed.fx_t as f32 * crate::anim::FPS; ed.seek(if f > n { f % n } else { f }); } }
             Ok(Out::Shot)
         }
+        "sculpt" => {
+            // Dedicated MCP entry point for the same transactional sculpt engine used by build steps.
+            let mut step = args.clone();
+            if !step.is_object() { return Err("sculpt arguments must be an object".into()); }
+            step["op"] = json!("sculpt");
+            let t = perform(ed, &[step], "Sculpt")?;
+            glance(ed, args, t)
+        }
         "build" => {
             let l = args["steps"].as_array().ok_or("build needs a list of steps")?;
             if l.is_empty() || l.len() > 200 { return Err("Give between 1 and 200 steps. For more, use script".into()); }
