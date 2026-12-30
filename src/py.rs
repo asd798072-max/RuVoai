@@ -5,7 +5,7 @@ use glam::{Vec2, Vec3};
 use rustpython_vm as vm;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Map, Value};
-use std::{cell::RefCell, collections::HashMap, sync::{mpsc, Arc, Mutex, OnceLock}, time::Duration};
+use std::{cell::RefCell, collections::HashMap, sync::{mpsc, Arc, Mutex, OnceLock}, time::{Duration, Instant}};
 use vm::{builtins::*, AsObject, PyObjectRef, PyResult, VirtualMachine};
 
 type R<T> = Result<T, String>;
@@ -387,8 +387,20 @@ fn work_local(code: &str, scene: Scene) -> R<Made> {
 }
 
 #[cfg(target_os = "android")]
+fn job_note(dir: &std::path::Path, message: &str) {
+    use std::io::Write;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis());
+    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(dir.join("diagnostic.log")) {
+        let _ = writeln!(file, "[{now}] pid={} {message}", std::process::id());
+        let _ = file.flush();
+        let _ = file.sync_data();
+    }
+}
+
+#[cfg(target_os = "android")]
 fn remote(code: &str, mut scene: Scene) -> R<Made> {
     use std::{fs, io::{BufReader, BufWriter, Write}};
+    let started = Instant::now();
     if code.len() > 400_000 { return Err("the script is too long".into()); }
     // Python does not use audio, references, or vehicle metadata. Keep every object and
     // its complete mesh, but avoid copying unrelated large assets into the worker process.
@@ -398,39 +410,68 @@ fn remote(code: &str, mut scene: Scene) -> R<Made> {
     scene.car = None;
     let dir = crate::files::scratch(&format!("python-{}", crate::scene::new_id())).ok_or("could not create a Python work folder")?;
     fs::create_dir_all(&dir).map_err(|e| format!("could not create Python work folder: {e}"))?;
+    job_note(&dir, &format!("JOB_START code_bytes={} objects={}", code.len(), scene.objects.len()));
     let from = scene.objects.clone();
     let input = dir.join("in");
     let partial = dir.join("in.partial");
-    {
-        let file = fs::File::create(&partial).map_err(|e| e.to_string())?;
+    let write_started = Instant::now();
+    let write_input = (|| -> R<()> {
+        let file = fs::File::create(&partial).map_err(|e| format!("create input: {e}"))?;
         let mut out = BufWriter::new(file);
-        serde_json::to_writer(&mut out, &(code, scene)).map_err(|e| format!("could not prepare Python job: {e}"))?;
-        out.flush().map_err(|e| e.to_string())?;
-        out.get_ref().sync_all().map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut out, &(code, scene)).map_err(|e| format!("serialize input scene: {e}"))?;
+        out.flush().map_err(|e| format!("flush input scene: {e}"))?;
+        out.get_ref().sync_all().map_err(|e| format!("sync input scene: {e}"))?;
+        drop(out);
+        fs::rename(&partial, &input).map_err(|e| format!("publish input scene: {e}"))?;
+        Ok(())
+    })();
+    if let Err(e) = write_input {
+        job_note(&dir, &format!("INPUT_WRITE_FAILED error={e}"));
+        crate::files::report(&format!("Python job input preparation failed: {e}"));
+        let _ = fs::remove_dir_all(&dir);
+        return Err(e);
     }
-    fs::rename(&partial, &input).map_err(|e| format!("could not publish Python job: {e}"))?;
+    let input_bytes = fs::metadata(&input).map(|m| m.len()).unwrap_or(0);
+    job_note(&dir, &format!("INPUT_READY bytes={input_bytes} elapsed_ms={}", write_started.elapsed().as_millis()));
 
     // A dead worker is restarted once. The script only edits a private scene copy, so
     // retrying before a complete result exists cannot duplicate edits in the live scene.
-    let _ = crate::mobile::python_job(&dir);
+    let attempt_started = Instant::now();
+    let first_call = crate::mobile::python_job(&dir);
+    job_note(&dir, &format!("BINDER_ATTEMPT_1 returned={first_call} elapsed_ms={}", attempt_started.elapsed().as_millis()));
     if !dir.join("out").is_file() {
         let phase = fs::read_to_string(dir.join("phase")).unwrap_or_else(|_| "worker startup".into());
+        job_note(&dir, &format!("ATTEMPT_1_NO_RESULT last_phase={phase}"));
         let _ = fs::remove_file(dir.join("out.partial"));
         let _ = fs::remove_file(dir.join("phase"));
-        let _ = crate::mobile::python_job(&dir);
+        let retry_started = Instant::now();
+        let second_call = crate::mobile::python_job(&dir);
+        job_note(&dir, &format!("BINDER_ATTEMPT_2 returned={second_call} elapsed_ms={}", retry_started.elapsed().as_millis()));
         if !dir.join("out").is_file() {
             let detail = fs::read_to_string(dir.join("phase")).unwrap_or(phase);
-            let message = format!("Python worker stopped during {detail}. RuVoai stayed open; the unfinished scene was not applied. The worker was restarted once.");
+            let diagnostic = fs::read_to_string(dir.join("diagnostic.log")).unwrap_or_default();
+            let message = format!("Python worker produced no result. Last phase: {detail}. First Binder result: {first_call}; second Binder result: {second_call}. Total elapsed: {} ms. The live scene was not changed.\n\nWorker diagnostics:\n{diagnostic}", started.elapsed().as_millis());
             crate::files::report(&message);
             let _ = fs::remove_dir_all(&dir);
             return Err(message);
         }
     }
 
+    let read_started = Instant::now();
     let result = fs::File::open(dir.join("out"))
-        .map_err(|e| format!("Python worker did not return a result: {e}"))
-        .and_then(|file| serde_json::from_reader::<_, R<WorkerMade>>(BufReader::new(file)).map_err(|e| format!("Python worker returned an unreadable result: {e}")))?
+        .map_err(|e| format!("open Python worker result: {e}"))
+        .and_then(|file| serde_json::from_reader::<_, R<WorkerMade>>(BufReader::new(file)).map_err(|e| format!("decode Python worker result: {e}")))
+        .and_then(|result| result)
         .map(|w| Made { objects: w.objects, gone: w.gone, steps: w.steps, said: w.said, active: w.active, length: w.length, sky: w.sky, from, thing: w.thing });
+    match &result {
+        Ok(m) => job_note(&dir, &format!("RESULT_ADOPTABLE changed_objects={} elapsed_ms={}", m.objects.len(), read_started.elapsed().as_millis())),
+        Err(e) => {
+            job_note(&dir, &format!("RESULT_FAILED error={e}"));
+            let diagnostic = fs::read_to_string(dir.join("diagnostic.log")).unwrap_or_default();
+            crate::files::report(&format!("Python job failed after worker returned: {e}\n\nWorker diagnostics:\n{diagnostic}"));
+        }
+    }
+    job_note(&dir, &format!("JOB_END total_elapsed_ms={}", started.elapsed().as_millis()));
     let _ = fs::remove_dir_all(&dir);
     result
 }
@@ -459,43 +500,68 @@ pub fn worker(folder: String) -> bool {
     use std::{fs, io::{BufReader, BufWriter, Write}, path::PathBuf, thread};
     let dir = PathBuf::from(folder);
     let phase = dir.join("phase");
+    let job_started = Instant::now();
+    job_note(&dir, "WORKER_PROCESS_ENTERED");
     let _ = fs::write(&phase, "reading the saved scene and Python script");
     let input = match fs::File::open(dir.join("in")) {
         Ok(file) => file,
-        Err(_) => return false,
+        Err(e) => {
+            job_note(&dir, &format!("INPUT_OPEN_FAILED error={e}"));
+            return false;
+        }
     };
     let (code, scene): (String, Scene) = match serde_json::from_reader(BufReader::new(input)) {
         Ok(job) => job,
-        Err(_) => return false,
+        Err(e) => {
+            job_note(&dir, &format!("INPUT_DECODE_FAILED error={e}"));
+            return false;
+        }
     };
+    job_note(&dir, &format!("INPUT_DECODED code_bytes={} objects={}", code.len(), scene.objects.len()));
     crate::scene::reserve_ids_after(&scene.objects);
     let _ = fs::write(&phase, "Python interpreter startup and script execution");
-    let result = thread::Builder::new().name("python-engine".into()).stack_size(96 << 20)
-        .spawn(move || work_local(&code, scene))
-        .ok()
-        .and_then(|thread| thread.join().ok())
-        .unwrap_or_else(|| Err("Python worker thread stopped unexpectedly. The live scene was not changed.".into()))
-        .map(|m| {
-            // Unchanged meshes are already present in the editor process. Send only the
-            // changed/new objects; this avoids serializing the entire city twice.
-            let objects = m.objects.into_iter().filter(|o| !m.from.iter().find(|f| f.id == o.id).is_some_and(|f| same_object(f, o))).collect();
-            WorkerMade { objects, gone: m.gone, steps: m.steps, said: m.said, active: m.active, length: m.length, sky: m.sky, thing: m.thing }
-        });
+    let engine_started = Instant::now();
+    let engine = thread::Builder::new().name("python-engine".into()).stack_size(96 << 20)
+        .spawn(move || work_local(&code, scene));
+    let result = match engine {
+        Err(e) => {
+            job_note(&dir, &format!("PYTHON_THREAD_START_FAILED error={e}"));
+            Err(format!("Could not start Python engine thread: {e}"))
+        }
+        Ok(thread) => match thread.join() {
+            Ok(result) => result,
+            Err(payload) => {
+                let message = payload.downcast_ref::<String>().cloned()
+                    .or_else(|| payload.downcast_ref::<&str>().map(|s| (*s).to_owned()))
+                    .unwrap_or_else(|| "unknown panic payload".into());
+                job_note(&dir, &format!("PYTHON_THREAD_PANICKED message={message}"));
+                Err(format!("Python engine panicked: {message}. The live scene was not changed."))
+            }
+        }
+    }.map(|m| {
+        // Unchanged meshes are already present in the editor process. Send only the
+        // changed/new objects; this avoids serializing the entire city twice.
+        let objects = m.objects.into_iter().filter(|o| !m.from.iter().find(|f| f.id == o.id).is_some_and(|f| same_object(f, o))).collect();
+        WorkerMade { objects, gone: m.gone, steps: m.steps, said: m.said, active: m.active, length: m.length, sky: m.sky, thing: m.thing }
+    });
+    job_note(&dir, &format!("PYTHON_ENGINE_FINISHED elapsed_ms={}", engine_started.elapsed().as_millis()));
     let _ = fs::write(&phase, "writing the complete scene result");
     let partial = dir.join("out.partial");
     let output = (|| -> Result<(), String> {
-        let file = fs::File::create(&partial).map_err(|e| e.to_string())?;
+        let file = fs::File::create(&partial).map_err(|e| format!("create output: {e}"))?;
         let mut out = BufWriter::new(file);
-        serde_json::to_writer(&mut out, &result).map_err(|e| e.to_string())?;
-        out.flush().map_err(|e| e.to_string())?;
-        out.get_ref().sync_all().map_err(|e| e.to_string())?;
+        serde_json::to_writer(&mut out, &result).map_err(|e| format!("serialize output: {e}"))?;
+        out.flush().map_err(|e| format!("flush output: {e}"))?;
+        out.get_ref().sync_all().map_err(|e| format!("sync output: {e}"))?;
         drop(out);
-        fs::rename(&partial, dir.join("out")).map_err(|e| e.to_string())
+        fs::rename(&partial, dir.join("out")).map_err(|e| format!("publish output: {e}"))
     })();
     if let Err(e) = output {
-        let _ = e;
+        job_note(&dir, &format!("OUTPUT_WRITE_FAILED error={e}"));
         return false;
     }
+    let output_bytes = fs::metadata(dir.join("out")).map(|m| m.len()).unwrap_or(0);
+    job_note(&dir, &format!("OUTPUT_PUBLISHED bytes={output_bytes} total_elapsed_ms={}", job_started.elapsed().as_millis()));
     true
 }
 
