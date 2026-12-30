@@ -76,14 +76,24 @@ public final class MainActivity extends Activity {
                         while ((n = trace.read(buffer)) > 0 && out.size() < 48000) out.write(buffer, 0, n);
                         if (out.size() > 0) details.append("\nSystem trace:\n").append(out.toString("UTF-8"));
                     }
-                } catch (Exception ignored) { }
+                } catch (Exception traceError) {
+                    android.util.Log.e("RuVoai", "Could not read Android process exit trace for " + info.getProcessName(), traceError);
+                    details.append("\nSystem trace read failed: ").append(traceError).append("\n");
+                }
                 report.getParentFile().mkdirs();
                 try (FileOutputStream out = new FileOutputStream(report, true)) {
                     out.write(("\n\n" + details + "\n").getBytes("UTF-8"));
                     out.flush();
                 }
             }
-        } catch (Exception ignored) { }
+        } catch (Exception error) {
+            android.util.Log.e("RuVoai", "Could not collect previous Android process exits", error);
+            try (FileOutputStream out = new FileOutputStream(report, true)) {
+                out.write(("\nAndroid exit diagnostics collection failed: " + error + "\n").getBytes("UTF-8"));
+            } catch (Exception writeError) {
+                android.util.Log.e("RuVoai", "Could not persist Android exit diagnostic failure", writeError);
+            }
+        }
     }
 
     /** Hides the status and navigation bars. A swipe from the edge shows them for a moment. */
