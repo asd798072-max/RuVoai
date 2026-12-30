@@ -853,8 +853,8 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
             let mesh = Arc::make_mut(&mut o.mesh);
             let faces: Vec<usize> = (0..mesh.faces.len()).collect();
             match s.action.as_deref().unwrap_or("Smart") {
-                "Box" => ops::uv_box(mesh, None, s.repeat.unwrap_or(1.0).clamp(1e-4, 1e4)),
-                "Smart" => ops::uv_smart(mesh, &faces, s.amount.unwrap_or(66.0).clamp(1.0, 89.0), s.offset.unwrap_or(0.02).clamp(0.0, 0.25)),
+                "Box" => ops::uv_box(mesh, None, s.repeat.filter(|v| v.is_finite()).unwrap_or(1.0).clamp(1e-4, 1e4)),
+                "Smart" => ops::uv_smart(mesh, &faces, s.amount.filter(|v| v.is_finite()).unwrap_or(66.0).clamp(1.0, 89.0), s.offset.filter(|v| v.is_finite()).unwrap_or(0.02).clamp(0.0, 0.25)),
                 "Round" => ops::uv_round(mesh, &faces, s.face.unwrap_or(false)),
                 _ => return Err("UV action must be Box, Smart or Round".into()),
             }
