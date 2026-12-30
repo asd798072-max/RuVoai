@@ -95,26 +95,46 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
             let radius = args["radius"].as_f64().ok_or("radius is required")? as f32;
             let strength = args["strength"].as_f64().ok_or("strength is required")? as f32;
             if !radius.is_finite() || !(0.0001..=1000.0).contains(&radius) { return Err("radius must be from 0.0001 to 1000.".into()); }
-            if !strength.is_finite() || !(0.0..=1.0).contains(&strength) { return Err("strength must be from 0 to 1.".into()); }
+            if !strength.is_finite() || !(0.0..=4.0).contains(&strength) { return Err("strength must be from 0 to 4.".into()); }
             let invert = args["invert"].as_bool().unwrap_or(false);
             let symmetry = args["symmetry"].as_bool().unwrap_or(true);
             let text = ed.atomic("AI Sculpt Brush", |ed| {
                 let obj = ed.scene.get_mut(id).ok_or("That mesh no longer exists.")?;
                 let inv = obj.mat().inverse();
-                let local_radius = radius * inv.transform_vector3(Vec3::X).length();
+                // A world-space brush must remain circular under non-uniform object scale.
+                let local_radius = radius * [
+                    inv.transform_vector3(Vec3::X).length(),
+                    inv.transform_vector3(Vec3::Y).length(),
+                    inv.transform_vector3(Vec3::Z).length(),
+                ].into_iter().fold(0.0f32, f32::max);
                 let mesh = Arc::make_mut(&mut obj.mesh);
                 if mesh.faces.is_empty() { return Err("The selected object has no editable mesh faces.".into()); }
                 let local_points: Vec<Vec3> = points.iter().map(|p| inv.transform_point3(*p)).collect();
+                // Fill gaps between incoming pointer samples. Sparse AI points otherwise produce
+                // dotted strokes, unlike Blender's continuous brush path.
+                let spacing = (local_radius * 0.18).max(0.0005);
+                let mut samples = Vec::with_capacity(256);
+                samples.push(local_points[0]);
+                for pair in local_points.windows(2) {
+                    let distance = pair[0].distance(pair[1]);
+                    let steps = (distance / spacing).ceil().clamp(1.0, 128.0) as usize;
+                    for step in 1..=steps {
+                        if samples.len() >= 512 { break; }
+                        samples.push(pair[0].lerp(pair[1], step as f32 / steps as f32));
+                    }
+                    if samples.len() >= 512 { break; }
+                }
                 let mut mask = vec![0.0; mesh.pos.len()];
-                let mut stroke = crate::sculpt::Stroke::new(mesh, local_points[0]);
-                for p in &local_points {
+                let mut stroke = crate::sculpt::Stroke::new(mesh, samples[0]);
+                for p in &samples {
                     crate::sculpt::dab(mesh, &mut stroke, &mut mask, brush, *p, local_radius, strength, invert, symmetry);
+                    crate::sculpt::refresh(mesh, &mut stroke);
                 }
                 obj.prim = None;
                 ed.mask = mask;
                 ed.mask_ver = ed.mask_ver.wrapping_add(1);
                 ed.stroke = None;
-                Ok(format!("Applied {} brush across {} samples on {}.", args["brush"].as_str().unwrap_or("sculpt"), local_points.len(), obj.name))
+                Ok(format!("Applied {} brush as a continuous stroke ({} dabs) on {}.", args["brush"].as_str().unwrap_or("sculpt"), samples.len(), obj.name))
             })?;
             glance(ed, args, text)
         }
