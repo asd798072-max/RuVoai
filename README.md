@@ -8,6 +8,10 @@ The upstream application source and assets have been imported. RuVoai-specific i
 
 The core application baseline is pinned to RuForma Studio `v1.0.34`; the product name and Android application identity are RuVoai.
 
+## Studio capabilities
+
+The application includes mesh editing and modifiers, organic sculpt brushes, procedural materials, UV operations, rigging and skinning, keyframe animation, timeline playback, scene lighting, camera tools, and an AI-assisted MCP workflow. The dedicated MCP endpoints include sculpt, rig, texture, and animate; build and Python remain available for larger multi-step work. These systems are being validated through automated tests before a consolidated Android release.
+
 ## AI integration (MCP)
 
 RuVoai includes an MCP bridge implementation:
