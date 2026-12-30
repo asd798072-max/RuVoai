@@ -52,7 +52,7 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
 pub fn run_tracked(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::camera::Camera>) -> R<Out> {
     // Keep recursive scripting and geometry off Android's small GL thread stack.
     // Only CPU-side Editor state is borrowed. The caller waits before drawing again.
-    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"look_around"|"check_model"|"blueprint") {
+    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"look_around"|"check_model"|"blueprint") {
         return std::thread::scope(|scope| {
             std::thread::Builder::new().name("model-worker".into()).stack_size(16 << 20)
                 .spawn_scoped(scope, || dispatch(ed,tool,args,route))
@@ -91,6 +91,13 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
             let l = args["steps"].as_array().ok_or("build needs a list of steps")?;
             if l.is_empty() || l.len() > 200 { return Err("Give between 1 and 200 steps. For more, use script".into()); }
             let t = perform(ed, l, "Step")?;
+            glance(ed, args, t)
+        }
+        "rig" | "texture" | "animate" => {
+            let mut step = args.clone();
+            if !step.is_object() { return Err(format!("{tool} arguments must be an object")); }
+            step["op"] = json!(tool);
+            let t = perform(ed, &[step], tool)?;
             glance(ed, args, t)
         }
         "script" => {
