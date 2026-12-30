@@ -322,6 +322,38 @@ export const TOOLS = [
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
   {
+    name: "sculpt",
+    title: "Sculpt organic geometry",
+    description: "Create a continuous organic mesh with the RuVoai sculpt engine. Use shapes as blended or carved volumes for anatomy, faces, eyes, creatures and natural forms. This is a direct sculpt operation, not a primitive-placement shortcut. Inspect the returned image and run check_model after major edits.",
+    inputSchema: {
+      type: "object",
+      required: ["shapes"],
+      properties: {
+        shapes: { type: "array", minItems: 1, maxItems: 200, items: lump, description: "Ordered volumes to add, cut, keep or paint into the continuous sculpt." },
+        blend: num("Blend distance between volumes; use 0 for crisp transitions."),
+        color: str("Base surface color as a hex value."),
+        detail: whole("Surface detail resolution. Increase only when the current surface cannot hold the form."),
+        bumps: num("Subtle surface relief amount."),
+        bump_size: num("Scale of surface relief."),
+        seed: whole("Repeatable detail seed."),
+        soft: num("Softness of the generated coat."),
+        fur: num("Fur length multiplier."),
+        count: whole("Fur or scale strand count when enabled."),
+        scales: num("Scale detail amount."),
+        comb: vec("Direction used to comb generated coat or fur."),
+        name: str("Name of the resulting sculpt."),
+        position: vec("Object center [x, y, z]."),
+        rotation: vec("Object rotation in degrees."),
+        size: vec("Overall object size [x, y, z]."),
+        metallic: num("Surface metallic response from 0 to 1."),
+        roughness: num("Surface roughness from 0 to 1."),
+        smooth: yes("Use smooth shading.")
+      },
+      additionalProperties: false
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+  },
+  {
     name: "build",
     title: "Build",
     description:
