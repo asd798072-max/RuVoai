@@ -34,7 +34,7 @@ public final class AiService extends Service {
             note(folder, "TASK_RECEIVED");
             try {
                 note(folder, "NATIVE_AI_ENTER");
-                boolean completed = Core.interpretAi(folder);
+                boolean completed = Core.interpret(folder);
                 note(folder, "NATIVE_AI_RETURN completed=" + completed);
                 reply.writeNoException();
                 reply.writeInt(completed ? 1 : 0);
