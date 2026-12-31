@@ -191,8 +191,8 @@ mod tests {
         let mut source = cube();
         source.pos.push(glam::Vec3::splat(f32::NAN));
         source.pos.push(glam::Vec3::splat(99.0));
-        let before = source.clone();
         source.faces.push(Face::new(&[0, 999, 1]));
+        let before = source.clone();
         let (fixed, report) = repair(&source);
         assert_eq!(source, before);
         assert_eq!(report.removed_faces, 1);
