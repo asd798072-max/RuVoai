@@ -194,6 +194,28 @@ mod tests {
     }
 
     #[test]
+    fn smoothing_preserves_open_mesh_boundaries() {
+        let mut mesh = plane();
+        let before = mesh.pos.clone();
+        let mut mask = vec![0.0; mesh.pos.len()];
+        let mut stroke = Stroke::new(&mesh, Vec3::ZERO);
+        dab(&mut mesh, &mut stroke, &mut mask, Brush::Smooth, Vec3::ZERO, 3.0, 1.0, false, false);
+        assert_eq!(mesh.pos, before, "open boundary vertices must not shrink during smoothing");
+    }
+
+    #[test]
+    fn full_mask_protects_surface_from_later_brushes() {
+        let mut mesh = plane();
+        let mut mask = vec![0.0; mesh.pos.len()];
+        let mut stroke = Stroke::new(&mesh, Vec3::ZERO);
+        dab(&mut mesh, &mut stroke, &mut mask, Brush::Mask, Vec3::ZERO, 3.0, 4.0, false, false);
+        assert!(mask.iter().all(|v| *v >= 1.0 - 1e-6), "strong mask stroke should fully protect this test patch");
+        let before = mesh.pos.clone();
+        dab(&mut mesh, &mut stroke, &mut mask, Brush::Draw, Vec3::ZERO, 3.0, 1.0, false, false);
+        assert_eq!(mesh.pos, before, "a fully masked patch must not move");
+    }
+
+    #[test]
     fn invalid_brush_input_does_not_change_mesh() {
         let mut mesh = plane();
         let before = mesh.clone();
