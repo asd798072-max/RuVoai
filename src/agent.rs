@@ -1221,7 +1221,7 @@ mod dedicated_workflow_tests {
             "steps": [{ "op": "lighting", "time_of_day": 17.5, "sun": 1.4, "shadows": true }],
             "look": false
         })).unwrap();
-        assert_eq!(ed.scene.sky.time, Some(17.5));
+        assert!((ed.scene.sky.time - 17.5).abs() < 1e-6);
         assert_eq!(ed.scene.sky.sun, 1.4);
         assert!(ed.scene.sky.shadows);
     }
