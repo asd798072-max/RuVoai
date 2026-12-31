@@ -1039,7 +1039,7 @@ impl Panels {
                 let name = match brush {
                     Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay",
                     Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Crease => "Crease",
-                    Brush::Smooth => "Smooth", Brush::Elastic => "Elastic", Brush::Flatten => "Flatten",
+                    Brush::Smooth => "Smooth", Brush::Polish => "Polish", Brush::Elastic => "Elastic", Brush::Flatten => "Flatten",
                     Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask",
                 };
                 let tip = match brush {
@@ -1050,6 +1050,7 @@ impl Panels {
                     Brush::Inflate => "Expand the surface along its vertex normals.",
                     Brush::Crease => "Press a narrow groove into the surface.",
                     Brush::Smooth => "Relax the surface while protecting open boundaries.",
+                    Brush::Polish => "Reduce fine surface noise while preserving the broad form.",
                     Brush::Elastic => "Gently relax vertex spacing while preserving form.",
                     Brush::Flatten => "Flatten the surface toward the brush plane.",
                     Brush::Scrape => "Scrape raised areas toward a plane.",
@@ -1062,7 +1063,7 @@ impl Panels {
                 }
             }
         });
-        head(ui, match ed.brush { Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay", Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Crease => "Crease", Brush::Smooth => "Smooth", Brush::Elastic => "Elastic", Brush::Flatten => "Flatten", Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask" });
+        head(ui, match ed.brush { Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay", Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Crease => "Crease", Brush::Smooth => "Smooth", Brush::Polish => "Polish", Brush::Elastic => "Elastic", Brush::Flatten => "Flatten", Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask" });
         slide(ui, "Size", &mut ed.brush_r, 0.02..=3.0);
         slide(ui, "Strength", &mut ed.brush_s, 0.02..=4.0);
         ui.checkbox(&mut ed.sym, "Mirror across X");
