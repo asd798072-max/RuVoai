@@ -1,8 +1,7 @@
 pub fn shape_for_display(text: &str) -> String {
     text.split('\n').map(|line| {
         let has_arabic = line.chars().any(|c| matches!(c as u32, 0x0600..=0x06FF | 0x0750..=0x077F | 0x08A0..=0x08FF));
-        let has_latin = line.chars().any(|c| c.is_ascii_alphabetic());
-        if has_arabic && !has_latin {
+        if has_arabic {
             arabic::reshape(line, arabic::Direction::RightToLeft)
         } else {
             line.to_owned()
