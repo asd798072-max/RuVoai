@@ -1298,6 +1298,9 @@ mod t {
         assert_eq!(v["objects"][1]["position"], json!([0.0, 0.0, 2.5]));
         assert_eq!((&v["objects"][1]["attached_to"], &v["objects"][0]["keys"][1]["turn"][1], &v["lighting"]["time_of_day"]), (&json!("Arm"), &json!(90.0), &json!(20.0)));
         assert_eq!(v["objects"][2]["color"], "#FF0000");
+        go(&mut e, json!([{ "op": "keyframe", "object": "Arm", "keys": [{ "time": 0.5, "turn": [0, 45, 0] }] }])).unwrap();
+        assert_eq!(e.scene.objects[0].keys.len(), 3, "keyframe inserts without replacing the existing clip");
+        assert_eq!(e.scene.objects[0].keys[1].f, 30);
         let keys = |e: &Editor| e.scene.objects[0].keys.len();
         for (bad, why) in [
             (json!({ "op": "animate", "object": "Arm", "keys": [{ "time": 0 }, { "time": 1, "turn": [0, 0, 360] }] }), "180"),
@@ -1305,11 +1308,26 @@ mod t {
             (json!({ "op": "attach", "object": "Arm", "to": "Hand" }), "itself"),
             (json!({ "op": "faces", "object": "Beam" }), "no faces"),
             (json!({ "op": "lighting", "time_of_day": 99 }), "24"),
-        ] { let m = go(&mut e, json!([bad])).unwrap_err(); assert!(m.contains(why), "{m}"); assert_eq!(keys(&e), 2); }
+        ] { let m = go(&mut e, json!([bad])).unwrap_err(); assert!(m.contains(why), "{m}"); assert_eq!(keys(&e), 3); }
         // Building while the animator is open changes the model, not the pose.
         go(&mut e, json!([{ "op": "edit", "object": "Hand", "position": [0, 0, 3.5] }])).unwrap();
         e.leave_anim();
         assert!(e.scene.objects[1].pos.distance(Vec3::Z * 3.5) < 1e-4);
+    }
+    #[test]
+    fn weight_paint_step_builds_normalized_skin_weights() {
+        let mut e = Editor::new(Scene::default());
+        go(&mut e, json!([
+            { "op": "add", "shape": "Cube", "name": "Body", "size": [2, 2, 2] },
+            { "op": "rig", "object": "Body", "bones": [{ "name": "Root", "from": [0, 0, -1], "to": [0, 0, 1] }] },
+            { "op": "weight_paint", "object": "Body", "bone": "Root", "position": [0, 0, 0], "radius": 1.5, "amount": 0.8, "action": "Add" }
+        ])).unwrap();
+        let body = e.scene.objects.iter().find(|o| o.name == "Body").unwrap();
+        let skin = body.skin.as_ref().unwrap();
+        assert_eq!(skin.weights.len(), body.mesh.pos.len());
+        assert!(skin.weights.iter().all(|(_, w)| (w.iter().sum::<f32>() - 1.0).abs() < 1e-4));
+        assert!(skin.weights.iter().any(|(_, w)| w[0] > 0.0));
+        assert!(go(&mut e, json!([{ "op": "weight_paint", "object": "Body", "bone": "Missing", "position": [0, 0, 0], "radius": 1, "amount": 0.5 }])).is_err());
     }
     #[test]
     fn builds_as_one_undo() {
