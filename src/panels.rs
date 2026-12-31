@@ -1,13 +1,13 @@
 //! Side panel: outliner, properties, and the "adjust last operation" card.
-use crate::{cmds::*, editor::*, modifiers::*, ops, prims::*, scene::*, sculpt::Brush, theme::*};
+use crate::{cmds::*, editor::*, geometry_nodes::{GeometryGraph, GeometryNode, GeometryOp}, modifiers::*, ops, prims::*, scene::*, sculpt::Brush, theme::*};
 use egui::{self, *};
 use egui_phosphor::regular as ph;
 use glam::Vec3;
 
 #[derive(Clone, Copy, PartialEq, Default)]
-pub enum Tab { #[default] Object, Mods, Mat, Sculpt, Scene, Fx }
+pub enum Tab { #[default] Object, Mods, Mat, Geometry, Sculpt, Scene, Fx }
 #[derive(Default)]
-pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, /** The explorer has its own panel. */ pub split: bool }
+pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, graph_object: Option<u64>, graph_ops: Vec<GeometryOp>, /** The explorer has its own panel. */ pub split: bool }
 
 fn label(ui: &mut Ui, s: &str) { ui.allocate_ui_with_layout(vec2(94.0, 26.0), Layout::left_to_right(Align::Center), |ui| { ui.set_min_size(vec2(94.0, 26.0)); ui.add(Label::new(RichText::new(s).color(DIM)).truncate()); }); }
 fn row<R>(ui: &mut Ui, s: &str, f: impl FnOnce(&mut Ui) -> R) -> R { ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), Layout::left_to_right(Align::Center), |ui| { label(ui, s); f(ui) }).inner }
@@ -77,7 +77,7 @@ impl Panels {
         }
         if !phone && self.split { ui.horizontal(|ui| {glyph_title(ui,ph::SLIDERS_HORIZONTAL,"Properties"); ui.with_layout(Layout::right_to_left(Align::Center),|ui| {if btn(ui,"-").on_hover_text("Minimize Properties").clicked(){self.props_hidden=true;}});}); ui.separator(); ui.add_space(4.0); }
         if !phone && self.tab == Tab::Scene { self.tab = Tab::Object; }
-        let mut t = if ed.mode == Mode::Sculpt { vec![(Tab::Sculpt, "Brush")] } else { if fx { vec![(Tab::Object, "Object")] } else if lamp { vec![(Tab::Object, "Light")] } else { vec![(Tab::Object, "Object"), (Tab::Mods, "Modifiers")] } };
+        let mut t = if ed.mode == Mode::Sculpt { vec![(Tab::Sculpt, "Brush")] } else { if fx { vec![(Tab::Object, "Object")] } else if lamp { vec![(Tab::Object, "Light")] } else { vec![(Tab::Object, "Object"), (Tab::Mods, "Modifiers"), (Tab::Geometry, "Geometry")] } };
         if !fx && !lamp { t.push((Tab::Mat, "Material")); }
         if phone { t.insert(0, (Tab::Scene, "Scene")); }
         if let Some(x) = tabs(ui, "tabs", self.tab, &t) { self.tab = x; }
@@ -87,7 +87,7 @@ impl Panels {
             if self.tab == Tab::Sculpt { return self.sculpt(ui, ed, &mut act); }
             if fx { ui.small("VFX in progress · AI only"); return; }
             let Some(mut o) = ed.active().cloned() else { ui.add_space(20.0); ui.vertical_centered(|ui| ui.label(RichText::new("Select an object to see its settings").color(DIM))); return; };
-            let ch = match self.tab { Tab::Object => self.object(ui, ed, &mut o, &mut act), Tab::Mods => self.mods(ui, ed, &mut o), Tab::Fx => None, _ => self.mats(ui, ed, &mut o) };
+            let ch = match self.tab { Tab::Object => self.object(ui, ed, &mut o, &mut act), Tab::Mods => self.mods(ui, ed, &mut o), Tab::Geometry => { self.geometry(ui, ed, &mut o); None }, Tab::Fx => None, _ => self.mats(ui, ed, &mut o) };
             if let Some(w) = ch { self.changed(ed, w); let (id, was) = (o.id, ed.scene.get(o.id).map(crate::anim::Pose::of)); if let Some(x) = ed.scene.get_mut(id) { *x = o; } if let Some(w) = was { ed.moved(id, w); } if ed.anim { ed.pose(); } }
             ui.add_space(20.0);
         });
@@ -318,6 +318,93 @@ impl Panels {
         if !o.credit.is_empty() { head(ui, "Credit"); ui.add(Label::new(RichText::new(&o.credit).color(DIM).small()).wrap().selectable(true)); }
         let _ = ed;
         ch
+    }
+
+    /// Mesh diagnostics and a compact, chain-based procedural geometry editor.
+    fn geometry(&mut self, ui: &mut Ui, ed: &mut Editor, o: &mut Object) {
+        if self.graph_object != Some(o.id) {
+            self.graph_object = Some(o.id);
+            self.graph_ops.clear();
+        }
+        head(ui, "Mesh Intelligence");
+        let evaluated = ed.scene.eval(o);
+        let d = evaluated.diagnostics();
+        ui.label(RichText::new(if d.is_valid() { "Mesh data checks passed" } else { "Mesh data issues detected" }).color(if d.is_valid() { Color32::from_rgb(95, 190, 130) } else { Color32::from_rgb(235, 145, 85) }));
+        for (name, value) in [
+            ("Vertices", d.vertices), ("Edges", d.edges), ("Faces", d.faces), ("Triangles", d.triangles),
+            ("Boundary edges", d.boundary_edges), ("Non-manifold edges", d.non_manifold_edges),
+            ("Degenerate faces", d.degenerate_faces), ("Invalid face indices", d.invalid_face_indices),
+            ("UV mismatches", d.mismatched_uv_faces), ("Isolated vertices", d.isolated_vertices),
+            ("Non-finite vertices", d.non_finite_vertices),
+        ] {
+            row(ui, name, |ui| { ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(value.to_string()).monospace().color(if value == 0 { TEXT } else { Color32::from_rgb(235, 145, 85) }))); });
+        }
+        ui.label(RichText::new(if d.is_closed_manifold() { "Closed manifold" } else { "Open or non-manifold surface" }).color(DIM).small());
+        head(ui, "Geometry Nodes");
+        ui.label(RichText::new("Build a procedural chain, then apply its evaluated result to the selected mesh. The original scene state remains undoable.").color(DIM).wrap());
+        ui.horizontal_wrapped(|ui| {
+            if btn(ui, "＋ Subdivide").clicked() { self.graph_ops.push(GeometryOp::Subdivide { levels: 1 }); }
+            if btn(ui, "＋ Smooth").clicked() { self.graph_ops.push(GeometryOp::Smooth { factor: 0.25, iterations: 1 }); }
+            if btn(ui, "＋ Transform").clicked() { self.graph_ops.push(GeometryOp::Transform { translation: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE }); }
+        });
+        let mut remove = None;
+        for (i, op) in self.graph_ops.iter_mut().enumerate() {
+            ui.push_id(("geometry_node", i), |ui| {
+                egui::Frame::new().fill(BG).stroke(Stroke::new(1.0, LINE)).inner_margin(8).show(ui, |ui| {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("Node {}", i + 1)).font(bold(12.5)));
+                        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                            if icon(ui, ph::TRASH, false, 24.0, "Remove node").clicked() { remove = Some(i); }
+                            if i > 0 && icon(ui, ph::CARET_UP, false, 24.0, "Move node earlier").clicked() { self.graph_ops.swap(i, i - 1); }
+                            if i + 1 < self.graph_ops.len() && icon(ui, ph::CARET_DOWN, false, 24.0, "Move node later").clicked() { self.graph_ops.swap(i, i + 1); }
+                        });
+                    });
+                    match op {
+                        GeometryOp::Subdivide { levels } => { ui.label("Subdivision"); islide(ui, "Levels", levels, 1..=4); }
+                        GeometryOp::Smooth { factor, iterations } => { ui.label("Smooth"); slide(ui, "Factor", factor, 0.0..=1.0); islide(ui, "Iterations", iterations, 1..=100); }
+                        GeometryOp::Transform { translation, rotation, scale } => {
+                            ui.label("Transform");
+                            vec3(ui, "Translation", translation, 0.02, "");
+                            vec3(ui, "Rotation", rotation, 0.02, " rad");
+                            vec3(ui, "Scale", scale, 0.01, "");
+                        }
+                        GeometryOp::Input | GeometryOp::Join => { ui.label("Unsupported node in this chain editor"); }
+                    }
+                });
+            });
+        }
+        if let Some(i) = remove { self.graph_ops.remove(i); }
+        ui.horizontal(|ui| {
+            if btn(ui, "Clear graph").clicked() { self.graph_ops.clear(); }
+            if btn(ui, "Apply graph").clicked() {
+                let mut nodes = vec![GeometryNode { id: 0, inputs: vec![], op: GeometryOp::Input }];
+                let mut previous = 0u32;
+                for (i, op) in self.graph_ops.iter().cloned().enumerate() {
+                    let id = i as u32 + 1;
+                    nodes.push(GeometryNode { id, inputs: vec![previous], op });
+                    previous = id;
+                }
+                let graph = GeometryGraph { nodes, output: previous };
+                let id = o.id;
+                match ed.atomic("Apply Geometry Nodes", |ed| {
+                    let source = {
+                        let object = ed.scene.get(id).ok_or("The selected object no longer exists.")?;
+                        if object.soft() { return Err("Choose an editable mesh object.".into()); }
+                        ed.scene.eval(object)
+                    };
+                    let (mesh, stats) = graph.evaluate(&source)?;
+                    let object = ed.scene.get_mut(id).ok_or("The selected object no longer exists.")?;
+                    object.mesh = std::sync::Arc::new(mesh);
+                    object.mods.clear();
+                    object.prim = None;
+                    Ok(format!("Applied {} geometry nodes: {} vertices and {} faces.", stats.evaluated_nodes, stats.output_vertices, stats.output_faces))
+                }) {
+                    Ok(message) => ed.say(message),
+                    Err(error) => ed.err(error),
+                }
+            }
+        });
+        if self.graph_ops.is_empty() { ui.label(RichText::new("No procedural operations yet. Add a node above to start.").color(DIM).small()); }
     }
 
     fn mods(&mut self, ui: &mut Ui, ed: &mut Editor, o: &mut Object) -> Option<&'static str> {
