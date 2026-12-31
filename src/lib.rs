@@ -1,5 +1,5 @@
 #![allow(clippy::too_many_arguments, float_literal_f32_fallback)]
-mod ai; mod keyframes; mod imo; mod health; mod blocks; mod scenes; mod visitors; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
+mod ai; mod rtl; mod shas; mod keyframes; mod imo; mod health; mod blocks; mod scenes; mod visitors; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
 pub mod asset_pipeline; pub mod mesh_analysis; pub mod geometry_nodes; pub mod production; pub mod studio; pub mod cloth; mod ribbon; mod update; mod about; mod sfx; mod skin; mod drive; mod motor; mod rig; mod clips; mod tex; mod forge; mod craft; mod media; mod video; #[rustfmt::skip] mod aac_tables; mod sculpt; #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))] mod soft; mod sound; mod theme; mod timeline; mod vfx; mod viewport;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile;
@@ -1479,8 +1479,8 @@ impl App {
                     if self.ai_messages.is_empty() {
                         ui.vertical_centered(|ui| {
                             ui.add_space(18.0);
-                            ui.label(RichText::new("ماذا تريد أن تصنع اليوم؟").font(bold(17.0)));
-                            ui.label(RichText::new("اطلب إنشاء مجسم أو ارفع صورة مرجعية.").color(DIM));
+                            ui.label(RichText::new(rtl::shape_for_display("ماذا تريد أن تصنع اليوم؟")).font(bold(17.0)));
+                            ui.label(RichText::new(rtl::shape_for_display("اطلب إنشاء مجسم أو ارفع صورة مرجعية.")).color(DIM));
                             ui.add_space(14.0);
                         });
                     }
@@ -1493,7 +1493,7 @@ impl App {
                             .corner_radius(CornerRadius::same(9))
                             .show(ui, |ui| {
                                 ui.label(RichText::new(if user { "أنت" } else { "RuVoai AI" }).strong().color(if user { HOT } else { GREEN }));
-                                ui.add(Label::new(message).wrap());
+                                ui.add(Label::new(rtl::shape_for_display(message)).wrap());
                             });
                         ui.add_space(5.0);
                     }
