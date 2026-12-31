@@ -24,7 +24,7 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
    messages.push(json!({"role":"user","content":[{"type":"text","text":if text.trim().is_empty(){"حلل الصورة المرجعية، وإذا طلبت إنشاء شيء فأنشئه داخل RuVoai.".to_owned()}else{text.clone()}},{"type":"image_url","image_url":{"url":format!("data:{mime};base64,{data}")}}]}));
   }else{messages.push(json!({"role":role,"content":text}));}
  }
- let tools=native_tools();let mut calls=0usize;
+ let tools=native_tools();let mut calls=0usize;let mut tool_notes:Vec<String>=Vec::new();
  for _ in 0..12{
   let body=json!({"model":MODEL,"messages":messages,"tools":tools,"tool_choice":"auto","parallel_tool_calls":false,"max_tokens":5000,"temperature":0.15});
   let response=match ureq::post(ENDPOINT).set("Authorization",&format!("Bearer {}",key.trim())).set("Content-Type","application/json").set("HTTP-Referer","https://github.com/asd798072-max/RuVoai").set("X-Title","RuVoai").send_string(&body.to_string()){
@@ -37,7 +37,16 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
   let tool_calls=msg.get("tool_calls").and_then(Value::as_array).cloned().unwrap_or_default();
   if tool_calls.is_empty(){
    let text=msg.get("content").and_then(Value::as_str).or_else(||msg.get("content").and_then(Value::as_array).and_then(|a|a.iter().find_map(|p|p.get("text").and_then(Value::as_str)))).unwrap_or("").trim().to_owned();
-   if text.is_empty(){return Err("النموذج لم يرجع نصاً أو استدعاء أداة.".into());}
+   if text.is_empty(){
+    if !tool_notes.is_empty(){
+     let status=if editor.dirty{"نفّذت الأدوات تغييرات داخل نسخة المشهد."}else{"نفّذت أدوات الفحص، لكن لم تحدث تغييرات على المشهد."};
+     let notes=tool_notes.iter().rev().take(8).cloned().collect::<Vec<_>>().join("\\n");
+     let fallback=format!("{status} لم يرسل النموذج شرحاً نهائياً، لذلك أعرض نتيجة الأدوات بدلاً من اعتبار الطلب فاشلاً.\\n{notes}");
+     if voxel&&editor.dirty{crate::blocks::convert(&mut editor.scene,&before)?;}if editor.dirty{let _=editor.frame();}
+     return Ok(Reply{text:fallback});
+    }
+    return Err("لم يرجع النموذج نصاً ولم يستدعِ أي أداة. جرّب مرة أخرى أو تحقق من النموذج ومزود OpenRouter.".into());
+   }
    if voxel&&editor.dirty{crate::blocks::convert(&mut editor.scene,&before)?;}if editor.dirty{let _=editor.frame();}
    return Ok(Reply{text});
   }
@@ -52,6 +61,8 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
     Ok(crate::agent::Out::Text(t))=>t,Ok(crate::agent::Out::Pic(t,_))=>format!("{t}\n[تم إنشاء معاينة داخل RuVoai.]"),
     Ok(crate::agent::Out::Shot)=>"تم التقاط العرض.".into(),Ok(crate::agent::Out::Later(_))=>"بدأت الأداة مهمة غير متزامنة؛ افحص المشهد بعد ذلك.".into(),Err(e)=>format!("Tool error: {e}")
    };
+   let note=result.chars().take(700).collect::<String>();
+   tool_notes.push(format!("{name}: {note}"));
    messages.push(json!({"role":"tool","tool_call_id":id,"name":name,"content":result}));
   }
  }
