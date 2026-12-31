@@ -526,7 +526,7 @@ mod stack_tests {
             Modifier { on: true, m: Mod::Subsurf { levels: 1 } },
         ];
         assert!(move_in_stack(&mut stack, 1, 0));
-        assert!(matches!(stack[0].m, Mod::Subsurf { levels: 1 }));
+        assert!(matches!(&stack[0].m, Mod::Subsurf { levels: 1 }));
         assert!(set_stack_enabled(&mut stack, 0, false));
         assert!(!stack[0].on);
         assert!(!move_in_stack(&mut stack, 8, 0));
