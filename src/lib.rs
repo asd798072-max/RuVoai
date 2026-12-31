@@ -170,7 +170,7 @@ struct App {
     ai_answer: String,
     ai_image: Option<PathBuf>,
     ai_busy: bool,
-    ai_rx: Option<Receiver<Result<String,String>>>,
+    ai_rx: Option<Receiver<Result<ai::Reply,String>>>,
 }
 
 /// Phones get a layout made for thumbs, upright or on their side. Tablets and computers are bigger than this either way.
@@ -208,7 +208,8 @@ impl App {
     fn new(ctx: &Context, files: Vec<PathBuf>, skip: bool) -> Self {
         let logo = Self::look(ctx);
         let set = Settings::load();
-        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), ai_open: false, ai_key: set.ai_key.clone(), ai_prompt: String::new(), ai_messages: vec![], ai_build_rx: None, ai_build_revision: 0, ai_answer: String::new(), ai_image: None, ai_busy: false, ai_rx: None };
+        let ai_key = set.ai_key.clone();
+        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), ai_open: false, ai_key, ai_prompt: String::new(), ai_messages: vec![], ai_build_rx: None, ai_build_revision: 0, ai_answer: String::new(), ai_image: None, ai_busy: false, ai_rx: None };
         a.send_songs();
         a
     }
