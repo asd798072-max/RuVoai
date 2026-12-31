@@ -213,11 +213,13 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
             let name = obj.name.clone();
             let mesh = ed.scene.eval(obj);
             let diagnostics = mesh.diagnostics();
+            let valid = diagnostics.is_valid();
+            let closed_manifold = diagnostics.is_closed_manifold();
             Ok(Out::Text(serde_json::to_string_pretty(&json!({
                 "object": name,
                 "diagnostics": diagnostics,
-                "valid": diagnostics.is_valid(),
-                "closed_manifold": diagnostics.is_closed_manifold()
+                "valid": valid,
+                "closed_manifold": closed_manifold
             })).map_err(|e| e.to_string())?))
         }
         "geometry_graph" => {
