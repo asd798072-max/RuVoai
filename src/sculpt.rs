@@ -4,9 +4,9 @@ use glam::Vec3;
 use smallvec::SmallVec;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Brush { Draw, Sharp, Clay, Layer, Inflate, Crease, Smooth, Polish, Elastic, Flatten, Scrape, Pinch, Grab, Mask }
+pub enum Brush { Draw, Sharp, Clay, ClayThumb, Layer, Inflate, Blob, Crease, Smooth, Polish, Elastic, SlideRelax, Flatten, Scrape, Pinch, Grab, Nudge, Mask }
 impl Brush {
-    pub const ALL: [Brush; 14] = [Brush::Draw, Brush::Sharp, Brush::Clay, Brush::Layer, Brush::Inflate, Brush::Crease, Brush::Smooth, Brush::Polish, Brush::Elastic, Brush::Flatten, Brush::Scrape, Brush::Pinch, Brush::Grab, Brush::Mask];
+    pub const ALL: [Brush; 18] = [Brush::Draw, Brush::Sharp, Brush::Clay, Brush::ClayThumb, Brush::Layer, Brush::Inflate, Brush::Blob, Brush::Crease, Brush::Smooth, Brush::Polish, Brush::Elastic, Brush::SlideRelax, Brush::Flatten, Brush::Scrape, Brush::Pinch, Brush::Grab, Brush::Nudge, Brush::Mask];
 }
 pub struct Stroke {
     pub nb: Vec<SmallVec<[u32; 6]>>,
@@ -97,7 +97,7 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
         let plane = st.hit.iter().map(|(i, w)| m.pos[*i] * *w).fold(Vec3::ZERO, |a, p| a + p) / total;
 
         st.old.clear();
-        if matches!(b, Brush::Smooth | Brush::Polish | Brush::Elastic) {
+        if matches!(b, Brush::Smooth | Brush::Polish | Brush::Elastic | Brush::SlideRelax) {
             for (i, _) in &st.hit {
                 let target = (|| {
                     let neighbors = st.nb.get(*i)?;
@@ -106,10 +106,15 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                     let mut sum = Vec3::ZERO;
                     let mut total_weight = 0.0f32;
                     let origin = m.pos[*i];
+                    let source_normal = st.nrm.get(*i).copied().unwrap_or(Vec3::Z).normalize_or(Vec3::Z);
                     for index in neighbors {
                         if let Some(p) = m.pos.get(*index as usize) {
                             let edge = p.distance(origin).max(1e-5);
-                            let weight = 1.0 / edge;
+                            let neighbor_normal = st.nrm.get(*index as usize).copied().unwrap_or(source_normal).normalize_or(source_normal);
+                            // Bilateral weighting relaxes noisy surfaces while resisting silhouette and crease loss.
+                            let normal_agreement = source_normal.dot(neighbor_normal).clamp(0.0, 1.0);
+                            let feature_weight = normal_agreement.powi(4).max(0.015);
+                            let weight = feature_weight / edge;
                             sum += *p * weight;
                             total_weight += weight;
                         }
@@ -143,6 +148,12 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                     let h = (*p - plane).dot(normal);
                     *p += normal * ((r * 0.12 * sg - h).clamp(-r * 0.2, r * 0.2)) * w * 0.5;
                 }
+                Brush::ClayThumb => {
+                    let h = (*p - plane).dot(normal);
+                    let target = (r * 0.085 * sg - h).clamp(-r * 0.12, r * 0.12);
+                    *p += normal * target * w * 0.42;
+                }
+                Brush::Blob => *p += normal * (k1 * w * 1.35),
                 Brush::Inflate => if let Some(n) = st.nrm.get(i) { *p += *n * k1; },
                 Brush::Crease => {
                     let t = center - *p;
@@ -153,6 +164,12 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                 Brush::Polish => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 0.72).min(0.72)); },
                 // Elastic relaxes vertex spacing more gently and keeps the original surface normal.
                 Brush::Elastic => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 0.45).min(0.45)); },
+                Brush::SlideRelax => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 0.62).min(0.62)); },
+                Brush::Nudge => {
+                    let tangent = st.last - st.start;
+                    let tangent = tangent - normal * tangent.dot(normal);
+                    *p += tangent * (w * 0.35);
+                }
                 Brush::Flatten => *p -= normal * (*p - plane).dot(normal) * w * 0.6,
                 Brush::Scrape => {
                     let h = (*p - plane).dot(normal);
@@ -169,6 +186,7 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
             if !p.is_finite() { *p = plane; }
         }
     }
+    st.last = c;
 }
 /// Refresh the geometric frame after a dab without rebuilding the topology cache.
 pub fn refresh(m: &Mesh, st: &mut Stroke) {
@@ -205,7 +223,7 @@ mod tests {
 
     #[test]
     fn every_sculpt_brush_keeps_mesh_finite() {
-        assert_eq!(Brush::ALL.len(), 14);
+        assert_eq!(Brush::ALL.len(), 18);
         for brush in Brush::ALL {
             let mut mesh = plane();
             let mut mask = vec![0.0; mesh.pos.len()];
