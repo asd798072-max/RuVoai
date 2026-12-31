@@ -42,7 +42,8 @@ pub fn chat(key: &str, prompt: &str, image: Option<&Path>) -> Result<String, Str
         .set("X-Title", "RuVoai")
         .send_string(&body.to_string())
         .map_err(|e| format!("OpenRouter request failed: {e}"))?;
-    let value: serde_json::Value = response.into_json().map_err(|e| format!("Invalid API response: {e}"))?;
+    let raw = response.into_string().map_err(|e| format!("Could not read API response: {e}"))?;
+    let value: serde_json::Value = serde_json::from_str(&raw).map_err(|e| format!("Invalid API response: {e}"))?;
     value.pointer("/choices/0/message/content").and_then(|v| v.as_str()).map(str::to_owned)
         .ok_or_else(|| value.pointer("/error/message").and_then(|v| v.as_str()).unwrap_or("The model returned no text.").to_owned())
 }
