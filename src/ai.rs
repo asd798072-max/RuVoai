@@ -92,7 +92,7 @@ fn native_tools()->Vec<Value>{
    "points":{"type":"array","items":vec2},"sections":{"type":"array","items":{"type":"object"}},
    "position":vec3,"rotation":vec3,"size":vec3,"color":{"type":"string"},
    "modifier":{"type":"string"},"settings":{"type":"object"},"amount":{"type":"number"},
-   "segments":{"type":"integer","minimum":3,"maximum":512},"rings":{"type":"integer","minimum":1,"maximum":256},
+   "segments":{"type":"integer","minimum":3,"maximum":512},"rings":{"type":"integer","minimum":1,"maximum":256},"inner":{"type":"number"},
    "inner":{"type":"number"},"radius":{"type":"number"},"smooth":{"type":"boolean"},"visible":{"type":"boolean"},
    "metallic":{"type":"number"},"roughness":{"type":"number"},"glow":{"type":"number"},"opacity":{"type":"number"},
    "preset":{"type":"string"},"layers":{"type":"array","items":{"type":"object"}},
