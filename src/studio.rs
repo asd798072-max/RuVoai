@@ -48,11 +48,11 @@ impl MaterialGraph {
         while let Some(id)=stack.pop(){if reachable.insert(id){for (a,b) in &self.links {if *b==id{stack.push(*a)}}}}
         for n in &self.nodes {
             if !reachable.contains(&n.id){continue}
-            match n.op {
-                MaterialNodeOp::Color(c)=>{if c.iter().all(|v|v.is_finite()){out.color=c.map(|v|v.clamp(0.0,1.0));}else{return Err("Material color contains a non-finite value.".into())}},
-                MaterialNodeOp::Metallic(v)=>{if !v.is_finite(){return Err("Metallic must be finite.".into())}out.metallic=v.clamp(0.0,1.0)},
-                MaterialNodeOp::Roughness(v)=>{if !v.is_finite(){return Err("Roughness must be finite.".into())}out.roughness=v.clamp(0.0,1.0)},
-                MaterialNodeOp::Emission(v)=>{if !v.is_finite(){return Err("Emission must be finite.".into())}out.emission=v.clamp(0.0,20.0)},
+            match &n.op {
+                MaterialNodeOp::Color(c)=>{if c.iter().all(|v|v.is_finite()){out.color=(*c).map(|v|v.clamp(0.0,1.0));}else{return Err("Material color contains a non-finite value.".into())}},
+                MaterialNodeOp::Metallic(v)=>{if !v.is_finite(){return Err("Metallic must be finite.".into())}out.metallic=(*v).clamp(0.0,1.0)},
+                MaterialNodeOp::Roughness(v)=>{if !v.is_finite(){return Err("Roughness must be finite.".into())}out.roughness=(*v).clamp(0.0,1.0)},
+                MaterialNodeOp::Emission(v)=>{if !v.is_finite(){return Err("Emission must be finite.".into())}out.emission=(*v).clamp(0.0,20.0)},
                 MaterialNodeOp::Output=>{},
             }
         }
