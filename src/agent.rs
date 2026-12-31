@@ -52,7 +52,7 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
 pub fn run_tracked(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::camera::Camera>) -> R<Out> {
     // Keep recursive scripting and geometry off Android's small GL thread stack.
     // Only CPU-side Editor state is borrowed. The caller waits before drawing again.
-    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"act"|"motion"|"effect"|"lighting"|"uv"|"look_around"|"check_model"|"blueprint"|"sculpt_brush") {
+    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"act"|"motion"|"effect"|"lighting"|"uv"|"look_around"|"check_model"|"blueprint"|"sculpt_brush"|"inspect_mesh"|"geometry_graph"|"modifier_stack") {
         return std::thread::scope(|scope| {
             std::thread::Builder::new().name("model-worker".into()).stack_size(16 << 20)
                 .spawn_scoped(scope, || dispatch(ed,tool,args,route))
@@ -206,6 +206,81 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
         "proportions" => Ok(Out::Text(crate::proportions::get(args["thing"].as_str().ok_or("proportions needs a thing")?)?.to_string())),
         "blueprint" => { let only = match args["object"].as_str() { Some(n) => Some(find(ed, &Some(n.into()))?), None => None }; let (t, i) = craft::blueprint(ed, only)?; Ok(Out::Pic(t, jpeg_of(&i, 1500)?)) }
         "roblox_car" => Ok(Out::Text(crate::drive::luau(&ed.scene)?)),
+        "inspect_mesh" => {
+            let id = find(ed, &args["object"].as_str().map(str::to_owned))?;
+            let obj = ed.scene.get(id).ok_or("That object no longer exists.")?;
+            if obj.soft() { return Err("Choose an editable mesh object.".into()); }
+            let name = obj.name.clone();
+            let mesh = ed.scene.eval(obj);
+            let diagnostics = mesh.diagnostics();
+            Ok(Out::Text(serde_json::to_string_pretty(&json!({
+                "object": name,
+                "diagnostics": diagnostics,
+                "valid": diagnostics.is_valid(),
+                "closed_manifold": diagnostics.is_closed_manifold()
+            })).map_err(|e| e.to_string())?))
+        }
+        "geometry_graph" => {
+            let id = find(ed, &args["object"].as_str().map(str::to_owned))?;
+            let graph: crate::geometry_nodes::GeometryGraph = serde_json::from_value(args["graph"].clone())
+                .map_err(|e| format!("Invalid geometry graph: {e}"))?;
+            let text = ed.atomic("AI Geometry Nodes", |ed| {
+                let source = {
+                    let obj = ed.scene.get(id).ok_or("That object no longer exists.")?;
+                    if obj.soft() { return Err("Choose an editable mesh object.".into()); }
+                    ed.scene.eval(obj)
+                };
+                let (mesh, stats) = graph.evaluate(&source)?;
+                let obj = ed.scene.get_mut(id).ok_or("That object no longer exists.")?;
+                obj.mesh = Arc::new(mesh);
+                obj.mods.clear();
+                obj.prim = None;
+                Ok(format!("Evaluated geometry graph on {}: {} nodes, {} vertices, {} faces. The result was applied as the object's new base mesh.",
+                    obj.name, stats.evaluated_nodes, stats.output_vertices, stats.output_faces))
+            })?;
+            glance(ed, args, text)
+        }
+        "modifier_stack" => {
+            let id = find(ed, &args["object"].as_str().map(str::to_owned))?;
+            let action = args["action"].as_str().ok_or("action must be list, move, toggle, or apply")?;
+            if action == "list" {
+                let obj = ed.scene.get(id).ok_or("That object no longer exists.")?;
+                let stack = serde_json::to_value(&obj.mods).map_err(|e| e.to_string())?;
+                return Ok(Out::Text(serde_json::to_string_pretty(&json!({"object": obj.name, "stack": stack})).map_err(|e| e.to_string())?));
+            }
+            let text = ed.atomic("AI Modifier Stack", |ed| {
+                match action {
+                    "move" => {
+                        let from = args["from"].as_u64().ok_or("from must be a modifier index")? as usize;
+                        let to = args["to"].as_u64().ok_or("to must be a modifier index")? as usize;
+                        let obj = ed.scene.get_mut(id).ok_or("That object no longer exists.")?;
+                        if !move_in_stack(&mut obj.mods, from, to) { return Err("Modifier indices are out of range or identical.".into()); }
+                        Ok(format!("Moved modifier {} to position {} on {}.", from, to, obj.name))
+                    }
+                    "toggle" => {
+                        let index = args["index"].as_u64().ok_or("index must be a modifier index")? as usize;
+                        let enabled = args["enabled"].as_bool().ok_or("enabled must be true or false")?;
+                        let obj = ed.scene.get_mut(id).ok_or("That object no longer exists.")?;
+                        if !set_stack_enabled(&mut obj.mods, index, enabled) { return Err("Modifier index is out of range.".into()); }
+                        Ok(format!("{} modifier {} on {}.", if enabled {"Enabled"} else {"Disabled"}, index, obj.name))
+                    }
+                    "apply" => {
+                        let mesh = {
+                            let obj = ed.scene.get(id).ok_or("That object no longer exists.")?;
+                            if obj.soft() { return Err("Choose an editable mesh object.".into()); }
+                            ed.scene.eval(obj)
+                        };
+                        let obj = ed.scene.get_mut(id).ok_or("That object no longer exists.")?;
+                        obj.mesh = Arc::new(mesh);
+                        obj.mods.clear();
+                        obj.prim = None;
+                        Ok(format!("Applied the modifier stack on {} and cleared the live stack.", obj.name))
+                    }
+                    _ => Err("action must be list, move, toggle, or apply".into())
+                }
+            })?;
+            Ok(Out::Text(text))
+        }
         "check_model" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
         "redo" => { ed.redo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
         "look_around" => {
