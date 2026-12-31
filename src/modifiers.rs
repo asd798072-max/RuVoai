@@ -483,3 +483,65 @@ mod t {
         assert!(r.is_closed() && (r.volume() - s.volume()).abs() < 0.25, "{} {} {}", r.is_closed(), r.volume(), s.volume());
     }
 }
+
+
+/// Move one modifier in the live stack without applying it to the base mesh.
+pub fn move_in_stack(stack: &mut Vec<Modifier>, from: usize, to: usize) -> bool {
+    if from >= stack.len() || to >= stack.len() || from == to { return false; }
+    let item = stack.remove(from);
+    stack.insert(to, item);
+    true
+}
+/// Toggle a modifier while preserving its settings and stack position.
+pub fn set_stack_enabled(stack: &mut [Modifier], index: usize, enabled: bool) -> bool {
+    let Some(item) = stack.get_mut(index) else { return false; };
+    item.on = enabled;
+    true
+}
+/// Evaluate an ordered modifier stack and retain per-stage topology statistics.
+pub fn evaluate_stack(base: &Mesh, stack: &[Modifier], boolean_target: Option<&Mesh>) -> (Mesh, Vec<ModifierStage>) {
+    let mut mesh = base.clone();
+    let mut stages = Vec::with_capacity(stack.len());
+    for item in stack {
+        if item.on { mesh = item.m.apply(&mesh, boolean_target); }
+        stages.push(ModifierStage { name: item.m.name(), enabled: item.on, vertices: mesh.pos.len(), faces: mesh.faces.len() });
+    }
+    (mesh, stages)
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ModifierStage {
+    pub name: &'static str,
+    pub enabled: bool,
+    pub vertices: usize,
+    pub faces: usize,
+}
+#[cfg(test)]
+mod stack_tests {
+    use super::*;
+    use crate::prims::{build, Prim};
+    #[test]
+    fn stack_reorder_and_toggle_preserve_settings() {
+        let mut stack = vec![
+            Modifier { on: true, m: Mod::Mirror { axis: [true,false,false], merge: 0.001, clip: true } },
+            Modifier { on: true, m: Mod::Subsurf { levels: 1 } },
+        ];
+        assert!(move_in_stack(&mut stack, 1, 0));
+        assert!(matches!(stack[0].m, Mod::Subsurf { levels: 1 }));
+        assert!(set_stack_enabled(&mut stack, 0, false));
+        assert!(!stack[0].on);
+        assert!(!move_in_stack(&mut stack, 8, 0));
+    }
+    #[test]
+    fn stack_evaluation_reports_each_stage() {
+        let base = build(Prim::Cube, &Prim::Cube.defaults());
+        let stack = vec![
+            Modifier { on: true, m: Mod::Subsurf { levels: 1 } },
+            Modifier { on: false, m: Mod::Triangulate },
+        ];
+        let (out, stages) = evaluate_stack(&base, &stack, None);
+        assert_eq!(stages.len(), 2);
+        assert!(stages[0].faces > base.faces.len());
+        assert_eq!(stages[1].faces, stages[0].faces);
+        assert_eq!(out.faces.len(), stages[1].faces);
+    }
+}
