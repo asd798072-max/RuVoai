@@ -334,6 +334,12 @@ impl Panels {
         }
         head(ui, "Mesh Intelligence");
         let evaluated = ed.scene.eval(o);
+        let enabled_modifiers=o.mods.iter().filter(|m|m.on).count();
+        head(ui, "Non-Destructive Evaluation");
+        row(ui,"Modifier stack",|ui|ui.label(RichText::new(format!("{} total · {} enabled",o.mods.len(),enabled_modifiers)).monospace().color(TEXT)));
+        row(ui,"Base mesh",|ui|ui.label(RichText::new(format!("{} verts · {} faces",o.mesh.pos.len(),o.mesh.faces.len())).monospace().color(TEXT)));
+        row(ui,"Evaluated mesh",|ui|ui.label(RichText::new(format!("{} verts · {} faces",evaluated.pos.len(),evaluated.faces.len())).monospace().color(TEXT)));
+        ui.label(RichText::new("Modifier and geometry evaluation leaves the source mesh editable until you explicitly apply it.").small().color(DIM));
         let d = evaluated.diagnostics();
         ui.label(RichText::new(if d.is_valid() { "Mesh data checks passed" } else { "Mesh data issues detected" }).color(if d.is_valid() { Color32::from_rgb(95, 190, 130) } else { Color32::from_rgb(235, 145, 85) }));
         for (name, value) in [
@@ -969,10 +975,37 @@ impl Panels {
                 Ok("Created a connected PBR material node graph.".to_owned())
             }) {Ok(msg)=>ed.say(msg),Err(err)=>ed.err(err)}
         }
-        if let Some(asset)=ed.scene.material_graphs.last() {
-            ui.label(RichText::new(format!("Active graph: {} · {} nodes · {} links",asset.name,asset.graph.nodes.len(),asset.graph.links.len())).small().color(DIM));
+        let mut graph_edit=ed.scene.material_graphs.last().map(|a|(a.name.clone(),a.graph.clone()));
+        let mut graph_changed=false;
+        if let Some((graph_name,graph))=&mut graph_edit {
+            ui.label(RichText::new(format!("Active graph: {} · {} nodes · {} links",graph_name,graph.nodes.len(),graph.links.len())).small().color(DIM));
+            for node in &mut graph.nodes {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(format!("Node {}",node.id)).monospace().small().color(DIM));
+                    match &mut node.op {
+                        crate::studio::MaterialNodeOp::Color(color)=> {
+                            for channel in 0..4 { let response=ui.add_sized([36.0,24.0],DragValue::new(&mut color[channel]).speed(0.01).range(0.0..=1.0).max_decimals(2)); graph_changed|=response.changed(); }
+                            ui.label("Color");
+                        }
+                        crate::studio::MaterialNodeOp::Metallic(value)=>{graph_changed|=num(ui,"",value,0.01);ui.label("Metallic");}
+                        crate::studio::MaterialNodeOp::Roughness(value)=>{graph_changed|=num(ui,"",value,0.01);ui.label("Roughness");}
+                        crate::studio::MaterialNodeOp::Emission(value)=>{graph_changed|=num(ui,"",value,0.01);ui.label("Emission");}
+                        crate::studio::MaterialNodeOp::Output=>{ui.label("Material Output");}
+                    }
+                });
+            }
+            ui.label(RichText::new(format!("Connections: {}",graph.links.iter().map(|(a,b)|format!("{a} → {b}")).collect::<Vec<_>>().join(" · "))).small().color(DIM));
+            if graph_changed {
+                let saved=graph.clone();
+                match ed.atomic("Edit Material Node Graph",|ed|{
+                    let target=ed.scene.material_graphs.last_mut().ok_or("Material graph was removed.")?;
+                    target.graph=saved;
+                    Ok("Updated material node graph.".to_owned())
+                }) {Ok(_)=>{},Err(error)=>ed.err(error)}
+                match graph.evaluate(m){Ok(result)=>{*m=result;ch=Some("Live Material Preview");},Err(error)=>ed.err(error)}
+            }
             if btn(ui,"Evaluate PBR Node Graph").clicked() {
-                match asset.graph.evaluate(m) { Ok(result)=>{*m=result;ch=Some("Evaluate Material Graph");},Err(error)=>ed.err(error) }
+                match graph.evaluate(m) { Ok(result)=>{*m=result;ch=Some("Evaluate Material Graph");},Err(error)=>ed.err(error) }
             }
         }
         head(ui, "Asset Browser · Materials");
