@@ -143,14 +143,17 @@ pub fn repair(mesh: &Mesh) -> (Mesh, RepairReport) {
     }
     for face in &mut out.faces { for v in &mut face.v { *v = remap[*v as usize]; } }
     for edge in &mut out.loose { edge[0] = remap[edge[0] as usize]; edge[1] = remap[edge[1] as usize]; }
+    let before = out.crease.len();
+    out.crease = out.crease.iter().filter_map(|(edge, weight)| {
+        let a = remap.get(edge[0] as usize).copied().unwrap_or(u32::MAX);
+        let b = remap.get(edge[1] as usize).copied().unwrap_or(u32::MAX);
+        if a == u32::MAX || b == u32::MAX || a == b || !weight.is_finite() || *weight < 0.0 {
+            None
+        } else { Some((crate::mesh::ek(a, b), *weight)) }
+    }).collect();
+    report.removed_crease_edges = before - out.crease.len();
     report.removed_vertices = out.pos.len() - positions.len();
     out.pos = positions;
-
-    let before = out.crease.len();
-    out.crease.retain(|(edge, weight)| edge[0] as usize < out.pos.len()
-        && edge[1] as usize < out.pos.len() && edge[0] != edge[1]
-        && weight.is_finite() && *weight >= 0.0);
-    report.removed_crease_edges = before - out.crease.len();
     (out, report)
 }
 
