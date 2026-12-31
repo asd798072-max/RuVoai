@@ -348,6 +348,8 @@ impl Panels {
             if btn(ui, "＋ Transform").clicked() { self.graph_ops.push(GeometryOp::Transform { translation: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE }); }
         });
         let mut remove = None;
+        let mut move_node = None;
+        let graph_len = self.graph_ops.len();
         for (i, op) in self.graph_ops.iter_mut().enumerate() {
             ui.push_id(("geometry_node", i), |ui| {
                 egui::Frame::new().fill(BG).stroke(Stroke::new(1.0, LINE)).inner_margin(8).show(ui, |ui| {
@@ -355,8 +357,8 @@ impl Panels {
                         ui.label(RichText::new(format!("Node {}", i + 1)).font(bold(12.5)));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if icon(ui, ph::TRASH, false, 24.0, "Remove node").clicked() { remove = Some(i); }
-                            if i > 0 && icon(ui, ph::CARET_UP, false, 24.0, "Move node earlier").clicked() { self.graph_ops.swap(i, i - 1); }
-                            if i + 1 < self.graph_ops.len() && icon(ui, ph::CARET_DOWN, false, 24.0, "Move node later").clicked() { self.graph_ops.swap(i, i + 1); }
+                            if i > 0 && icon(ui, ph::CARET_UP, false, 24.0, "Move node earlier").clicked() { move_node = Some((i, i - 1)); }
+                            if i + 1 < graph_len && icon(ui, ph::CARET_DOWN, false, 24.0, "Move node later").clicked() { move_node = Some((i, i + 1)); }
                         });
                     });
                     match op {
@@ -374,6 +376,7 @@ impl Panels {
             });
         }
         if let Some(i) = remove { self.graph_ops.remove(i); }
+        else if let Some((a, b)) = move_node { self.graph_ops.swap(a, b); }
         ui.horizontal(|ui| {
             if btn(ui, "Clear graph").clicked() { self.graph_ops.clear(); }
             if btn(ui, "Apply graph").clicked() {
