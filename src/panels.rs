@@ -353,6 +353,9 @@ impl Panels {
             ("Volume", format!("{:.3}", production.signed_volume.abs())),
             ("Connected islands", production.connected_components.to_string()),
             ("UV coverage", format!("{:.0}%", production.uv_coverage * 100.0)),
+            ("UV area · tile units", format!("{:.3}", production.uv_area)),
+            ("UV degenerate faces", production.uv_degenerate_faces.to_string()),
+            ("UV out-of-bounds faces", production.uv_out_of_bounds.to_string()),
             ("Edge length · min / avg / max", format!("{:.3} / {:.3} / {:.3}", production.shortest_edge, production.average_edge, production.longest_edge)),
         ] {
             row(ui, name, |ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(value).monospace().color(TEXT))));
