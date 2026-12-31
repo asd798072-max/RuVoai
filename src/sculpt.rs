@@ -166,7 +166,7 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                 Brush::Elastic => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 0.45).min(0.45)); },
                 Brush::SlideRelax => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 0.62).min(0.62)); },
                 Brush::Nudge => {
-                    let tangent = st.last - st.start;
+                    let tangent = c - st.last;
                     let tangent = tangent - normal * tangent.dot(normal);
                     *p += tangent * (w * 0.35);
                 }
@@ -233,6 +233,17 @@ mod tests {
             assert!(mesh.pos.iter().all(|p| p.is_finite()), "brush {brush:?} made a non-finite vertex");
             assert!(mask.iter().all(|m| m.is_finite() && (0.0..=1.0).contains(m)), "brush {brush:?} made an invalid mask");
         }
+    }
+
+    #[test]
+    fn nudge_moves_surface_along_the_stroke_path() {
+        let mut mesh = plane();
+        let before = mesh.pos.clone();
+        let mut mask = vec![0.0; mesh.pos.len()];
+        let mut stroke = Stroke::new(&mesh, Vec3::ZERO);
+        dab(&mut mesh, &mut stroke, &mut mask, Brush::Nudge, Vec3::ZERO, 3.0, 1.0, false, false);
+        dab(&mut mesh, &mut stroke, &mut mask, Brush::Nudge, Vec3::new(0.5, 0.0, 0.0), 3.0, 1.0, false, false);
+        assert!(mesh.pos.iter().zip(before.iter()).any(|(a, b)| a.distance(*b) > 1e-5));
     }
 
     #[test]
