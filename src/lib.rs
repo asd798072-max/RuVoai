@@ -170,7 +170,7 @@ struct App {
     ai_answer: String,
     ai_image: Option<PathBuf>,
     ai_busy: bool,
-    ai_rx: Option<Receiver<Result<ai::Reply,String>>>,
+    ai_rx: Option<Receiver<Result<(ai::Reply,Editor),String>>>,
 }
 
 /// Phones get a layout made for thumbs, upright or on their side. Tablets and computers are bigger than this either way.
@@ -1386,28 +1386,22 @@ impl App {
     fn ai_window(&mut self, ctx: &Context) {
         if let Some(rx) = self.ai_rx.take() {
             match rx.try_recv() {
-                Ok(Ok(reply)) => {
+                Ok(Ok((reply, mut result))) => {
                     self.ai_busy = false;
-                    if let Some(code) = reply.build_code {
-                        if self.ai_build_rx.is_some() {
-                            self.ai_messages.push(("assistant".into(), "هناك عملية إنشاء أخرى قيد التنفيذ. انتظر اكتمالها.".into()));
+                    if result.dirty {
+                        if self.stage == Stage::Editor && self.ed.revision == self.ai_build_revision {
+                            let empty = self.ed.scene.objects.is_empty();
+                            result.leave_anim(); self.ed.leave_anim();
+                            self.ed.push("RuVoai AI Creation"); self.ed.set_mode(Mode::Object);
+                            self.ed.use_geometry(&mut result);
+                            self.ed.scene = result.scene; self.ed.sel = result.sel;
+                            if empty { self.ed.frame_all(); }
+                            self.ai_checkpoint();
+                            self.ai_messages.push(("assistant".into(), format!("{}\n\nتم تنفيذ أدوات RuVoai على المشهد بنجاح.", reply.text)));
                         } else {
-                            self.ai_messages.push(("assistant".into(), if reply.text.is_empty() { "بدأت إنشاء النموذج داخل مشهد RuVoai…".into() } else { reply.text }));
-                            let copy = self.ed.build_copy(false);
-                            let revision = self.ed.revision;
-                            let voxel = self.set.voxel;
-                            let (tx, rx) = channel();
-                            self.ai_build_revision = revision;
-                            self.ai_build_rx = Some(rx);
-                            self.ai_busy = true;
-                            std::thread::Builder::new().name("ruvoai-ai-build".into()).stack_size(16 << 20).spawn(move || {
-                                let result = model_job(copy, "script", &serde_json::json!({"code":code}), voxel);
-                                let _ = tx.send(result);
-                            }).ok();
+                            self.ai_messages.push(("assistant".into(), "تغيّر المشروع أثناء عمل الذكاء الاصطناعي؛ لم أطبق النتيجة حتى لا أستبدل تعديلاتك.".into()));
                         }
-                    } else {
-                        self.ai_messages.push(("assistant".into(), reply.text));
-                    }
+                    } else { self.ai_messages.push(("assistant".into(), reply.text)); }
                 }
                 Ok(Err(error)) => { self.ai_busy = false; self.ai_messages.push(("assistant".into(), format!("تعذر إكمال الطلب: {error}"))); }
                 Err(TryRecvError::Empty) => self.ai_rx = Some(rx),
@@ -1528,10 +1522,15 @@ impl App {
             let image = self.ai_image.clone();
             self.ai_messages.push(("user".into(), prompt.clone()));
             let history: Vec<(String,String)> = self.ai_messages.iter().map(|(r,t)|(r.clone(),t.clone())).collect();
+            let mut copy = self.ed.build_copy(false);
+            self.ai_build_revision = self.ed.revision;
+            let voxel = self.set.voxel;
             let (tx, rx) = channel();
-            self.ai_busy = true;
-            self.ai_rx = Some(rx);
-            std::thread::spawn(move || { let result = ai::chat(&key, &history, image.as_deref()); let _ = tx.send(result); });
+            self.ai_busy = true; self.ai_rx = Some(rx);
+            std::thread::Builder::new().name("ruvoai-ai-agent".into()).stack_size(16 << 20).spawn(move || {
+                let result = ai::chat(&key, &history, image.as_deref(), &mut copy, voxel).map(|reply| (reply, copy));
+                let _ = tx.send(result);
+            }).ok();
         }
     }
 }
