@@ -389,7 +389,7 @@ impl Panels {
                 let id = o.id;
                 match ed.atomic("Cloth Drape", |ed| {
                     let source = ed.scene.get(id).cloned().ok_or("The selected object no longer exists.")?;
-                    if source.soft() { return Err("Choose an editable open sheet mesh.".into()); }
+                    if source.soft() { return Err::<String, String>("Choose an editable open sheet mesh.".to_owned()); }
                     let base = ed.scene.eval(&source);
                     let (lo, hi) = base.bounds();
                     let y_span = (hi.y - lo.y).max(1e-5);
