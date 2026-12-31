@@ -569,7 +569,7 @@ impl Panels {
         slide(ui, "Strength", &mut ed.brush_s, 0.02..=4.0);
         ui.checkbox(&mut ed.sym, "Mirror across X");
         ui.add_space(4.0);
-        ui.add(Label::new(RichText::new("Hold Ctrl to push in, Shift to smooth. Drag outside the model to look around.").color(DIM)).wrap());
+        ui.label(RichText::new("Hold Ctrl to push in, Shift to smooth. Drag outside the model to look around.").color(DIM));
         head(ui, "Mask");
         ui.horizontal(|ui| { if btn(ui, "Clear").clicked() { *act = Some(C::None); } if btn(ui, "Invert").clicked() { *act = Some(C::Invert); } });
         head(ui, "Detail");
