@@ -1037,25 +1037,29 @@ impl Panels {
         ui.horizontal_wrapped(|ui| {
             for brush in Brush::ALL {
                 let name = match brush {
-                    Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay",
-                    Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Crease => "Crease",
-                    Brush::Smooth => "Smooth", Brush::Polish => "Polish", Brush::Elastic => "Elastic", Brush::Flatten => "Flatten",
-                    Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask",
+                    Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay", Brush::ClayThumb => "Clay Thumb",
+                    Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Blob => "Blob", Brush::Crease => "Crease",
+                    Brush::Smooth => "Smooth", Brush::Polish => "Polish", Brush::Elastic => "Elastic", Brush::SlideRelax => "Slide Relax", Brush::Flatten => "Flatten",
+                    Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Nudge => "Nudge", Brush::Mask => "Mask",
                 };
                 let tip = match brush {
                     Brush::Draw => "Push the surface along its normals.",
                     Brush::Sharp => "Create narrow, crisp sculptural definition.",
                     Brush::Clay => "Build broad volumes with a clay-like falloff.",
+                    Brush::ClayThumb => "Blend and shape raised clay-like forms.",
                     Brush::Layer => "Build a more even layer beneath the brush.",
                     Brush::Inflate => "Expand the surface along its vertex normals.",
+                    Brush::Blob => "Build a rounded volume with a soft center.",
                     Brush::Crease => "Press a narrow groove into the surface.",
                     Brush::Smooth => "Relax the surface while protecting open boundaries.",
                     Brush::Polish => "Reduce fine surface noise while preserving the broad form.",
                     Brush::Elastic => "Gently relax vertex spacing while preserving form.",
+                    Brush::SlideRelax => "Relax and redistribute surface points while preserving features.",
                     Brush::Flatten => "Flatten the surface toward the brush plane.",
                     Brush::Scrape => "Scrape raised areas toward a plane.",
                     Brush::Pinch => "Pull nearby surface points together.",
                     Brush::Grab => "Move a region while preserving its local shape.",
+                    Brush::Nudge => "Slide a surface patch along the stroke direction.",
                     Brush::Mask => "Paint a protected region that other brushes avoid.",
                 };
                 if ui.selectable_label(ed.brush == brush, name).on_hover_text(tip).clicked() {
@@ -1063,7 +1067,7 @@ impl Panels {
                 }
             }
         });
-        head(ui, match ed.brush { Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay", Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Crease => "Crease", Brush::Smooth => "Smooth", Brush::Polish => "Polish", Brush::Elastic => "Elastic", Brush::Flatten => "Flatten", Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Mask => "Mask" });
+        head(ui, match ed.brush { Brush::Draw => "Draw", Brush::Sharp => "Sharp", Brush::Clay => "Clay", Brush::ClayThumb => "Clay Thumb", Brush::Layer => "Layer", Brush::Inflate => "Inflate", Brush::Blob => "Blob", Brush::Crease => "Crease", Brush::Smooth => "Smooth", Brush::Polish => "Polish", Brush::Elastic => "Elastic", Brush::SlideRelax => "Slide Relax", Brush::Flatten => "Flatten", Brush::Scrape => "Scrape", Brush::Pinch => "Pinch", Brush::Grab => "Grab", Brush::Nudge => "Nudge", Brush::Mask => "Mask" });
         slide(ui, "Size", &mut ed.brush_r, 0.02..=3.0);
         slide(ui, "Strength", &mut ed.brush_s, 0.02..=4.0);
         ui.checkbox(&mut ed.sym, "Mirror across X");
