@@ -105,6 +105,8 @@ pub struct Scene {
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub clips: Vec<Arc<crate::clips::Clip>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")] pub refs: Vec<Arc<Ref>>,
     #[serde(default, skip_serializing_if = "Option::is_none")] pub car: Option<Arc<crate::drive::Car>>,
+    /// Reusable procedural geometry graphs saved with the project.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")] pub geometry_graphs: Vec<crate::geometry_nodes::GeometryAsset>,
 }
 /// A picture or video to work from, pinned in the studio.
 #[derive(Serialize, Deserialize, Debug)]
