@@ -1135,7 +1135,7 @@ fn pick(ui: &mut Ui, g: &str, name: &str) -> Response {
 }
 
 fn glyph_title(ui:&mut Ui, icon:&str, label:&str) {
-    let (r,_)=ui.allocate_exact_size(Vec2::splat(22.),Sense::hover());
+    let (r,_)=ui.allocate_exact_size(egui::Vec2::splat(22.),Sense::hover());
     glyph(ui.painter(),r.center(),icon,18.,RED);
     ui.label(RichText::new(label).font(bold(14.)).color(TEXT));
 }
