@@ -38,7 +38,7 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
   if tool_calls.is_empty(){
    let text=msg.get("content").and_then(Value::as_str).or_else(||msg.get("content").and_then(Value::as_array).and_then(|a|a.iter().find_map(|p|p.get("text").and_then(Value::as_str)))).unwrap_or("").trim().to_owned();
    if text.is_empty(){return Err("النموذج لم يرجع نصاً أو استدعاء أداة.".into());}
-   if voxel&&editor.dirty{crate::blocks::convert(editor,&before)?;}if editor.dirty{let _=editor.frame();}
+   if voxel&&editor.dirty{crate::blocks::convert(&mut editor.scene,&before)?;}if editor.dirty{let _=editor.frame();}
    return Ok(Reply{text});
   }
   messages.push(msg);
@@ -92,7 +92,7 @@ fn native_tools()->Vec<Value>{
   "radius":{"type":"number"},"strength":{"type":"number"},"invert":{"type":"boolean"},"symmetry":{"type":"boolean"}
  }});
  vec![
-  tool("get_scene","Inspect the current scene and objects before editing.",no),
+  tool("get_scene","Inspect the current scene and objects before editing.",no.clone()),
   tool("build","Create or edit geometry with native RuVoai operations. Prefer connected mesh, loft, outline and pipe geometry over primitive piles.",build),
   tool("sculpt","Create or alter organic geometry using layered native sculpt forms.",sculpt),
   tool("sculpt_brush","Apply a continuous native sculpt stroke to a named mesh.",brush),
