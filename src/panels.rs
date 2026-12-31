@@ -2,7 +2,7 @@
 use crate::{cmds::*, editor::*, geometry_nodes::{GeometryGraph, GeometryNode, GeometryOp}, modifiers::*, ops, prims::*, scene::*, sculpt::Brush, theme::*};
 use egui::{self, *};
 use egui_phosphor::regular as ph;
-use glam::Vec3;
+use glam::{Vec2, Vec3};
 
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Tab { #[default] Object, Mods, Mat, Geometry, Sculpt, Scene, Fx }
@@ -347,6 +347,38 @@ impl Panels {
         }
         ui.label(RichText::new(if d.is_closed_manifold() { "Closed manifold" } else { "Open or non-manifold surface" }).color(DIM).small());
         let production = crate::production::analyze(&evaluated);
+        head(ui, "Scene Doctor");
+        let diagnostics = crate::studio::diagnose(&ed.scene);
+        let errors = diagnostics.iter().filter(|d| d.severity == "Error").count();
+        let warnings = diagnostics.iter().filter(|d| d.severity == "Warning").count();
+        ui.label(RichText::new(format!("{} errors · {} warnings", errors, warnings)).color(if errors > 0 { Color32::from_rgb(235, 145, 85) } else { TEXT }));
+        if btn(ui, "Run Scene Doctor").clicked() {
+            if diagnostics.is_empty() { ed.say("Scene Doctor: no transform, topology, material or reference issues found."); }
+            else { ed.say(format!("Scene Doctor found {errors} errors and {warnings} warnings. See the report below.")); }
+        }
+        for d in diagnostics.iter().take(8) {
+            ui.label(RichText::new(format!("{} · {} · {}", d.severity, d.object, d.message)).small().color(if d.severity=="Error" { Color32::from_rgb(235,145,85) } else { DIM }));
+        }
+        if diagnostics.len()>8 { ui.label(RichText::new(format!("… {} additional findings",diagnostics.len()-8)).small().color(DIM)); }
+        head(ui, "Performance Monitor");
+        let perf = crate::studio::performance(&ed.scene);
+        for (name,value) in [
+            ("Scene objects",perf.objects),("Vertices",perf.vertices),("Faces",perf.faces),
+            ("Triangles",perf.triangles),("Modifiers",perf.modifiers),("Materials",perf.materials),
+            ("Estimated mesh memory",perf.estimated_mesh_bytes),
+        ] { row(ui,name,|ui|ui.with_layout(Layout::right_to_left(Align::Center),|ui|ui.label(RichText::new(if name=="Estimated mesh memory" {format!("{:.1} KiB",value as f64/1024.0)} else {value.to_string()}).monospace().color(TEXT)))); }
+        head(ui, "Procedural Architecture");
+        ui.label(RichText::new("Generate a clean editable architectural massing blockout.").small().color(DIM));
+        if btn(ui, "Generate 6-floor building blockout").clicked() {
+            match ed.atomic("Generate Building Blockout", |ed| {
+                let mesh=crate::studio::building_blockout(6,Vec2::new(12.0,18.0))?;
+                let name=ed.scene.unique_name("Procedural Building");
+                let mut object=Object::new(&name,mesh);
+                object.pos=o.pos+Vec3::new(16.0,0.0,0.0);
+                ed.scene.objects.push(object);
+                Ok(format!("Generated {name}: 6 floors, 12 × 18 footprint."))
+            }) { Ok(message)=>ed.say(message), Err(error)=>ed.err(error) }
+        }
         head(ui, "Production Pipeline");
         for (name, value) in [
             ("Surface area", format!("{:.3}", production.surface_area)),
@@ -918,6 +950,45 @@ impl Panels {
                 }
             }
         });
+        head(ui, "Material Node Graph");
+        ui.label(RichText::new("Build and evaluate a reusable PBR material graph.").small().color(DIM));
+        if btn(ui, "Create PBR Node Graph").clicked() {
+            let graph=crate::studio::MaterialGraph {
+                nodes:vec![
+                    crate::studio::MaterialNode{id:1,op:crate::studio::MaterialNodeOp::Color(m.color)},
+                    crate::studio::MaterialNode{id:2,op:crate::studio::MaterialNodeOp::Metallic(m.metallic)},
+                    crate::studio::MaterialNode{id:3,op:crate::studio::MaterialNodeOp::Roughness(m.roughness)},
+                    crate::studio::MaterialNode{id:4,op:crate::studio::MaterialNodeOp::Emission(m.emission)},
+                    crate::studio::MaterialNode{id:5,op:crate::studio::MaterialNodeOp::Output},
+                ],
+                links:vec![(1,2),(2,3),(3,4),(4,5)],output:5
+            };
+            match ed.atomic("Create PBR Material Graph",|ed|{
+                let index=ed.scene.material_graphs.len()+1;
+                ed.scene.material_graphs.push(crate::studio::MaterialGraphAsset{name:format!("PBR Graph {index:03}"),graph});
+                Ok("Created a connected PBR material node graph.".to_owned())
+            }) {Ok(msg)=>ed.say(msg),Err(err)=>ed.err(err)}
+        }
+        if let Some(asset)=ed.scene.material_graphs.last() {
+            ui.label(RichText::new(format!("Active graph: {} · {} nodes · {} links",asset.name,asset.graph.nodes.len(),asset.graph.links.len())).small().color(DIM));
+            if btn(ui,"Evaluate PBR Node Graph").clicked() {
+                match asset.graph.evaluate(m) { Ok(result)=>{*m=result;ch=Some("Evaluate Material Graph");},Err(error)=>ed.err(error) }
+            }
+        }
+        head(ui, "Asset Browser · Materials");
+        if btn(ui,"Save current material to project library").clicked() {
+            let material=m.clone();
+            match ed.atomic("Save Material Asset",|ed|{
+                let index=ed.scene.material_assets.len()+1;
+                ed.scene.material_assets.push(crate::studio::MaterialAsset{name:format!("Material Asset {index:03}"),material});
+                Ok("Saved material to the project asset library.".to_owned())
+            }) {Ok(msg)=>ed.say(msg),Err(err)=>ed.err(err)}
+        }
+        let mut apply_asset=None;
+        for asset in &ed.scene.material_assets {
+            if btn(ui,format!("Apply · {}",asset.name)).clicked(){apply_asset=Some(asset.material.clone());}
+        }
+        if let Some(asset)=apply_asset {*m=asset;ch=Some("Apply Material Asset");}
         head(ui, "Presets");
         ui.horizontal_wrapped(|ui| for (n, me, ro, gl, al) in [("Plastic", 0.0, 0.45, 0.0, 1.0), ("Metal", 1.0, 0.25, 0.0, 1.0), ("Rubber", 0.0, 0.95, 0.0, 1.0), ("Glass", 0.0, 0.05, 0.0, 0.3), ("Neon", 0.0, 0.5, 1.5, 1.0)] { if btn(ui, n).clicked() { (m.metallic, m.roughness, m.emission, m.color[3]) = (me, ro, gl, al); ch = Some("Material Preset"); } });
         if ed.shading != crate::render::Shading::Material { ui.add_space(6.0); if btn(ui, "Switch to Material view").clicked() { ed.shading = crate::render::Shading::Material; } }
