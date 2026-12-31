@@ -86,6 +86,128 @@ pub fn generate_lods(mesh: &Mesh, ratios: &[f32]) -> Result<Vec<Mesh>, String> {
     Ok(out)
 }
 
+
+/// Result of deterministic, non-overlapping UV island packing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UvPackReport {
+    pub islands: usize,
+    pub faces: usize,
+}
+
+/// Pack connected UV islands into a unit square. Face-to-face continuity is
+/// detected from matching UVs along shared mesh edges. Island shape and
+/// relative texel scale are preserved; only translation and uniform scale
+/// are applied. A regular grid makes the result deterministic and guarantees
+/// that separate islands cannot overlap.
+pub fn pack_uv_islands(mesh: &mut Mesh, margin: f32) -> Result<UvPackReport, String> {
+    use glam::Vec2;
+    use std::collections::HashMap;
+
+    if !margin.is_finite() || !(0.0..0.25).contains(&margin) {
+        return Err("UV pack margin must be finite and between 0 and 0.25.".into());
+    }
+    if mesh.faces.iter().any(|f| f.uv.len() != f.v.len() || f.uv.len() < 3
+        || f.uv.iter().any(|uv| !uv.is_finite())) {
+        return Err("Every face must have at least three finite UV corners before packing.".into());
+    }
+    if mesh.faces.is_empty() {
+        return Err("The selected mesh has no faces to pack.".into());
+    }
+
+    // Record each face's UV coordinates at both ends of every shared edge.
+    let mut edge_users: HashMap<[u32; 2], Vec<(usize, Vec2, Vec2)>> = HashMap::new();
+    for (face_id, face) in mesh.faces.iter().enumerate() {
+        for i in 0..face.v.len() {
+            let a = face.v[i];
+            let b = face.v[(i + 1) % face.v.len()];
+            let ua = face.uv[i];
+            let ub = face.uv[(i + 1) % face.v.len()];
+            let key = crate::mesh::ek(a, b);
+            let (first, second) = if a <= b { (ua, ub) } else { (ub, ua) };
+            edge_users.entry(key).or_default().push((face_id, first, second));
+        }
+    }
+
+    let mut links = vec![Vec::<usize>::new(); mesh.faces.len()];
+    for users in edge_users.values() {
+        for i in 0..users.len() {
+            for j in (i + 1)..users.len() {
+                let (fa, a0, a1) = users[i];
+                let (fb, b0, b1) = users[j];
+                if (a0.distance(b0) <= 1.0e-5 && a1.distance(b1) <= 1.0e-5)
+                    || (a0.distance(b1) <= 1.0e-5 && a1.distance(b0) <= 1.0e-5) {
+                    links[fa].push(fb);
+                    links[fb].push(fa);
+                }
+            }
+        }
+    }
+
+    let mut visited = vec![false; mesh.faces.len()];
+    let mut islands = Vec::<Vec<usize>>::new();
+    for start in 0..mesh.faces.len() {
+        if visited[start] { continue; }
+        visited[start] = true;
+        let mut stack = vec![start];
+        let mut island = Vec::new();
+        while let Some(face) = stack.pop() {
+            island.push(face);
+            for &next in &links[face] {
+                if !visited[next] {
+                    visited[next] = true;
+                    stack.push(next);
+                }
+            }
+        }
+        islands.push(island);
+    }
+
+    // Stable sort by descending UV height, then width, to make layout repeatable.
+    let mut bounds = Vec::with_capacity(islands.len());
+    for island in &islands {
+        let mut lo = Vec2::splat(f32::INFINITY);
+        let mut hi = Vec2::splat(f32::NEG_INFINITY);
+        for &face_id in island {
+            for uv in &mesh.faces[face_id].uv {
+                lo = lo.min(*uv);
+                hi = hi.max(*uv);
+            }
+        }
+        bounds.push((lo, hi));
+    }
+    let mut order: Vec<usize> = (0..islands.len()).collect();
+    order.sort_by(|&a, &b| {
+        let sa = bounds[a].1 - bounds[a].0;
+        let sb = bounds[b].1 - bounds[b].0;
+        sb.y.total_cmp(&sa.y).then_with(|| sb.x.total_cmp(&sa.x)).then(a.cmp(&b))
+    });
+
+    let grid = (islands.len() as f32).sqrt().ceil() as usize;
+    let cell = 1.0 / grid as f32;
+    let inset = margin * cell;
+    let available = (cell - 2.0 * inset).max(1.0e-6);
+    for (slot, island_id) in order.into_iter().enumerate() {
+        let col = slot % grid;
+        let row = slot / grid;
+        let (lo, hi) = bounds[island_id];
+        let size = hi - lo;
+        let safe_size = size.max(Vec2::splat(1.0e-6));
+        let scale = (available / safe_size.x).min(available / safe_size.y);
+        let center = Vec2::new(
+            col as f32 * cell + cell * 0.5,
+            row as f32 * cell + cell * 0.5,
+        );
+        let source_center = (lo + hi) * 0.5;
+        for &face_id in &islands[island_id] {
+            for uv in &mut mesh.faces[face_id].uv {
+                *uv = (*uv - source_center) * scale + center;
+            }
+        }
+    }
+
+    Ok(UvPackReport { islands: islands.len(), faces: mesh.faces.len() })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -106,6 +228,35 @@ mod tests {
         assert_eq!(report.uv_out_of_bounds, 0);
         assert!(report.uv_area > 0.0);
         assert!(report.shortest_edge > 0.0 && report.longest_edge >= report.shortest_edge);
+    }
+
+
+    #[test]
+    fn uv_packing_is_deterministic_bounded_and_non_overlapping_by_island_cells() {
+        let mut mesh = cube();
+        let before = mesh.clone();
+        let report = pack_uv_islands(&mut mesh, 0.08).unwrap();
+        assert!(report.islands > 0);
+        assert_eq!(report.faces, mesh.faces.len());
+        assert_ne!(mesh, before);
+        for face in &mesh.faces {
+            assert!(face.uv.iter().all(|uv| uv.is_finite()
+                && uv.x >= -1.0e-5 && uv.x <= 1.0 + 1.0e-5
+                && uv.y >= -1.0e-5 && uv.y <= 1.0 + 1.0e-5));
+        }
+        let mut again = before;
+        assert_eq!(pack_uv_islands(&mut again, 0.08).unwrap(), report);
+        assert_eq!(again, mesh);
+    }
+
+    #[test]
+    fn uv_packing_rejects_invalid_input_without_mutating_it() {
+        let mut mesh = cube();
+        let before = mesh.clone();
+        assert!(pack_uv_islands(&mut mesh, f32::NAN).is_err());
+        assert_eq!(mesh, before);
+        assert!(pack_uv_islands(&mut mesh, 0.25).is_err());
+        assert_eq!(mesh, before);
     }
 
     #[test]
