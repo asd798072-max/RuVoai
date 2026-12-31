@@ -27,9 +27,11 @@ pub struct Reply {
 }
 
 pub fn chat(key: &str, history: &[(String,String)], image: Option<&Path>) -> Result<Reply, String> {
-    if key.trim().is_empty() { return Err("أدخل مفتاح OpenRouter أولاً.".into()); }
     let latest = history.last().map(|x| x.1.as_str()).unwrap_or("");
     let is_shas = is_shas_request(history);
+    // The built-in Shas generator must not depend on network/model availability.
+    if is_shas { return Ok(shas_reply()); }
+    if key.trim().is_empty() { return Err("أدخل مفتاح OpenRouter أولاً.".into()); }
     if latest.trim().is_empty() && image.is_none() { return Err("اكتب طلباً أو أرفق صورة.".into()); }
     let mut messages = vec![json!({"role":"system","content":system_prompt()})];
     for (i,(role,text)) in history.iter().enumerate() {
@@ -119,4 +121,18 @@ For a car request, make an actual recognizable complete stylized 3D car in one b
 If the user asks for something that is unsafe or disallowed, refuse and do not create it.
 Answer Arabic when the user writes Arabic; retain technical names as needed. Be honest: only claim creation after the host confirms the script succeeded.
 The output JSON must be valid and the code must be a single escaped JSON string."##
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn shas_request_uses_local_builder_without_api_key() {
+        let history = vec![("user".to_owned(), "اصنع سيارة شاص".to_owned())];
+        let reply = chat("", &history, None).unwrap();
+        assert!(reply.build_code.as_deref().unwrap_or("").contains("Shas chassis"));
+        assert!(reply.build_code.as_deref().unwrap_or("").matches("step(#{").count() >= 35);
+    }
 }
