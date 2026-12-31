@@ -60,6 +60,8 @@ impl MaterialGraph {
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct MaterialGraphAsset { pub name:String, pub graph:MaterialGraph }
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct MaterialAsset { pub name:String, pub material:Material }
 #[derive(Clone, Debug, PartialEq)]
 pub struct SceneDiagnostic { pub object:String, pub severity:&'static str, pub message:String }
