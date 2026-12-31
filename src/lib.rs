@@ -1482,12 +1482,10 @@ impl App {
                     for (role, message) in &self.ai_messages {
                         let user = role == "user";
                         let is_error = !user && [
-                            "تعذر إكمال الطلب", "توقف طلب الذكاء الاصطناعي", "توقف طلب الذكاء",
-                            "تعذر تشغيل عامل الذكاء الاصطناعي", "تعذر الاتصال بـ OpenRouter",
-                            "فشل الإنشاء", "توقفت عملية الإنشاء", "تغيّر المشروع أثناء",
-                            "لم ينتج الإنشاء", "وصل النموذج إلى الحد الأقصى", "Tool error:",
-                            "OpenRouter rejected", "Python stopped", "Model processing stopped",
-                            "لم يرجع النموذج نصاً"
+                            "تعذر", "فشل", "خطأ", "توقف", "توقفت", "لم ينتج",
+                            "Tool error:", "OpenRouter rejected", "Python stopped",
+                            "Model processing stopped", "Error:", "error:", "failed",
+                            "Could not", "couldn't"
                         ].iter().any(|marker| message.contains(marker));
                         egui::Frame::group(ui.style())
                             .fill(if user { Color32::from_rgb(12, 47, 69) } else { RAISED })
