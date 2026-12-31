@@ -193,69 +193,6 @@ fn starter(s: Start) -> Scene {
         Start::R6 | Start::R15 => imo::rig(&mut sc,s==Start::R15),
     }
     sc
-    fn ai_button(&mut self, ctx: &Context, r: Rect) {
-        Area::new(Id::new("ruvoai-ai-button")).order(Order::Foreground).fixed_pos(r.right_top() + vec2(-14.0, 12.0)).pivot(Align2::RIGHT_TOP).show(ctx, |ui| {
-            if ui.add_sized([116.0, 36.0], Button::new(RichText::new(format!("{}  AI Assistant", ph::SPARKLE)).strong()).fill(HOT)).clicked() {
-                self.ai_open = true;
-            }
-        });
-    }
-
-    fn ai_window(&mut self, ctx: &Context) {
-        if let Some(rx) = self.ai_rx.take() {
-            match rx.try_recv() {
-                Ok(Ok(answer)) => { self.ai_answer = answer; self.ai_busy = false; }
-                Ok(Err(error)) => { self.ai_answer = format!("Error: {error}"); self.ai_busy = false; }
-                Err(TryRecvError::Empty) => self.ai_rx = Some(rx),
-                Err(TryRecvError::Disconnected) => { self.ai_answer = "The AI request stopped unexpectedly.".into(); self.ai_busy = false; }
-            }
-        }
-        if !self.ai_open { return; }
-        let mut open = self.ai_open;
-        let mut send = false;
-        let mut choose_image = false;
-        Window::new(RichText::new("RuVoai AI Assistant").font(bold(16.0)))
-            .collapsible(false).resizable(true).default_size(vec2(420.0, 470.0))
-            .min_size(vec2(300.0, 300.0)).open(&mut open).show(ctx, |ui| {
-                ui.label(RichText::new("OpenRouter · Nemotron 3.5 Super VL · Free endpoint").color(DIM).small());
-                ui.add_space(5.0);
-                ui.label("API KEY (kept in memory; not saved to settings or GitHub)");
-                ui.add(TextEdit::singleline(&mut self.ai_key).password(true).hint_text("Paste your sk-or-... key").desired_width(f32::INFINITY));
-                ui.separator();
-                ui.label("Message");
-                ui.add(TextEdit::multiline(&mut self.ai_prompt).desired_rows(3).hint_text("Ask about a model, mesh, sculpting, materials, or an image…").desired_width(f32::INFINITY));
-                ui.horizontal(|ui| {
-                    if ui.button(format!("{} Attach image", ph::IMAGE)).clicked() { choose_image = true; }
-                    if let Some(path) = &self.ai_image {
-                        ui.label(path.file_name().unwrap_or_default().to_string_lossy());
-                        if ui.small_button("Remove").clicked() { self.ai_image = None; }
-                    }
-                });
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.ai_busy && !self.ai_key.trim().is_empty() && (!self.ai_prompt.trim().is_empty() || self.ai_image.is_some()), Button::new(format!("{} Send", ph::PAPER_PLANE_RIGHT)).fill(HOT)).clicked() { send = true; }
-                    if self.ai_busy { ui.spinner(); ui.label("Thinking…"); }
-                    if ui.small_button("Clear answer").clicked() { self.ai_answer.clear(); }
-                });
-                ui.separator();
-                ScrollArea::vertical().auto_shrink([false,false]).max_height(210.0).show(ui, |ui| {
-                    if self.ai_answer.is_empty() { ui.label(RichText::new("Your AI response will appear here.").color(DIM)); }
-                    else { ui.add(Label::new(&self.ai_answer).wrap()); }
-                });
-                ui.label(RichText::new("Image analysis and chat only in this first build; scene editing through AI tools comes next.").color(DIM).small());
-            });
-        self.ai_open = open;
-        if choose_image { files::pick(Pick::Image); }
-        if send {
-            let key = self.ai_key.clone();
-            let prompt = self.ai_prompt.clone();
-            let image = self.ai_image.clone();
-            let (tx, rx) = channel();
-            self.ai_busy = true;
-            self.ai_answer = "Sending request…".into();
-            self.ai_rx = Some(rx);
-            std::thread::spawn(move || { let result = ai::chat(&key, &prompt, image.as_deref()); let _ = tx.send(result); });
-        }
-    }
 
 }
 
@@ -1434,6 +1371,70 @@ impl App {
         }
         self.sounds(ctx, now, toasts);
     }
+    fn ai_button(&mut self, ctx: &Context, r: Rect) {
+        Area::new(Id::new("ruvoai-ai-button")).order(Order::Foreground).fixed_pos(r.right_top() + vec2(-14.0, 12.0)).pivot(Align2::RIGHT_TOP).show(ctx, |ui| {
+            if ui.add_sized([116.0, 36.0], Button::new(RichText::new(format!("{}  AI Assistant", ph::SPARKLE)).strong()).fill(HOT)).clicked() {
+                self.ai_open = true;
+            }
+        });
+    }
+
+    fn ai_window(&mut self, ctx: &Context) {
+        if let Some(rx) = self.ai_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(answer)) => { self.ai_answer = answer; self.ai_busy = false; }
+                Ok(Err(error)) => { self.ai_answer = format!("Error: {error}"); self.ai_busy = false; }
+                Err(TryRecvError::Empty) => self.ai_rx = Some(rx),
+                Err(TryRecvError::Disconnected) => { self.ai_answer = "The AI request stopped unexpectedly.".into(); self.ai_busy = false; }
+            }
+        }
+        if !self.ai_open { return; }
+        let mut open = self.ai_open;
+        let mut send = false;
+        let mut choose_image = false;
+        Window::new(RichText::new("RuVoai AI Assistant").font(bold(16.0)))
+            .collapsible(false).resizable(true).default_size(vec2(420.0, 470.0))
+            .min_size(vec2(300.0, 300.0)).open(&mut open).show(ctx, |ui| {
+                ui.label(RichText::new("OpenRouter · Nemotron 3.5 Super VL · Free endpoint").color(DIM).small());
+                ui.add_space(5.0);
+                ui.label("API KEY (kept in memory; not saved to settings or GitHub)");
+                ui.add(TextEdit::singleline(&mut self.ai_key).password(true).hint_text("Paste your sk-or-... key").desired_width(f32::INFINITY));
+                ui.separator();
+                ui.label("Message");
+                ui.add(TextEdit::multiline(&mut self.ai_prompt).desired_rows(3).hint_text("Ask about a model, mesh, sculpting, materials, or an image…").desired_width(f32::INFINITY));
+                ui.horizontal(|ui| {
+                    if ui.button(format!("{} Attach image", ph::IMAGE)).clicked() { choose_image = true; }
+                    if let Some(path) = &self.ai_image {
+                        ui.label(path.file_name().unwrap_or_default().to_string_lossy());
+                        if ui.small_button("Remove").clicked() { self.ai_image = None; }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.ai_busy && !self.ai_key.trim().is_empty() && (!self.ai_prompt.trim().is_empty() || self.ai_image.is_some()), Button::new(format!("{} Send", ph::PAPER_PLANE_RIGHT)).fill(HOT)).clicked() { send = true; }
+                    if self.ai_busy { ui.spinner(); ui.label("Thinking…"); }
+                    if ui.small_button("Clear answer").clicked() { self.ai_answer.clear(); }
+                });
+                ui.separator();
+                ScrollArea::vertical().auto_shrink([false,false]).max_height(210.0).show(ui, |ui| {
+                    if self.ai_answer.is_empty() { ui.label(RichText::new("Your AI response will appear here.").color(DIM)); }
+                    else { ui.add(Label::new(&self.ai_answer).wrap()); }
+                });
+                ui.label(RichText::new("Image analysis and chat only in this first build; scene editing through AI tools comes next.").color(DIM).small());
+            });
+        self.ai_open = open;
+        if choose_image { files::pick(Pick::Image); }
+        if send {
+            let key = self.ai_key.clone();
+            let prompt = self.ai_prompt.clone();
+            let image = self.ai_image.clone();
+            let (tx, rx) = channel();
+            self.ai_busy = true;
+            self.ai_answer = "Sending request…".into();
+            self.ai_rx = Some(rx);
+            std::thread::spawn(move || { let result = ai::chat(&key, &prompt, image.as_deref()); let _ = tx.send(result); });
+        }
+    }
+
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
