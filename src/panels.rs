@@ -341,7 +341,7 @@ impl Panels {
         }
         ui.label(RichText::new(if d.is_closed_manifold() { "Closed manifold" } else { "Open or non-manifold surface" }).color(DIM).small());
         head(ui, "Geometry Nodes");
-        ui.label(RichText::new("Build a procedural chain, then apply its evaluated result to the selected mesh. The original scene state remains undoable.").color(DIM).wrap());
+        ui.add(Label::new(RichText::new("Build a procedural chain, then apply its evaluated result to the selected mesh. The original scene state remains undoable.").color(DIM)).wrap());
         ui.horizontal_wrapped(|ui| {
             if btn(ui, "＋ Subdivide").clicked() { self.graph_ops.push(GeometryOp::Subdivide { levels: 1 }); }
             if btn(ui, "＋ Smooth").clicked() { self.graph_ops.push(GeometryOp::Smooth { factor: 0.25, iterations: 1 }); }
