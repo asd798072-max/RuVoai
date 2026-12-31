@@ -15,6 +15,11 @@ pub enum GeometryOp {
     Bevel { width: f32, segments: u32, angle: f32 },
     Displace { strength: f32, scale: f32, seed: u32 },
     Solidify { thickness: f32, offset: f32 },
+    Decimate { ratio: f32 },
+    Weld { distance: f32 },
+    Cast { factor: f32 },
+    Triangulate,
+    Wireframe { thickness: f32 },
     Join,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,6 +124,23 @@ impl GeometryGraph {
                     if !thickness.is_finite() || !offset.is_finite() { return Err(format!("Node {id} has non-finite solidify settings")); }
                     Mod::Solidify { thickness: thickness.clamp(-100.0, 100.0), offset: offset.clamp(-1.0, 1.0) }.apply(&inputs[0], None)
                 }
+                GeometryOp::Decimate { ratio } => {
+                    if !ratio.is_finite() || !(0.01..=1.0).contains(ratio) { return Err(format!("Node {id} has invalid decimate ratio")); }
+                    Mod::Decimate { ratio: *ratio }.apply(&inputs[0], None)
+                }
+                GeometryOp::Weld { distance } => {
+                    if !distance.is_finite() || *distance < 0.0 { return Err(format!("Node {id} has invalid weld distance")); }
+                    Mod::Weld { dist: distance.min(100.0) }.apply(&inputs[0], None)
+                }
+                GeometryOp::Cast { factor } => {
+                    if !factor.is_finite() { return Err(format!("Node {id} has invalid cast factor")); }
+                    Mod::Cast { factor: factor.clamp(0.0, 1.0) }.apply(&inputs[0], None)
+                }
+                GeometryOp::Triangulate => Mod::Triangulate.apply(&inputs[0], None),
+                GeometryOp::Wireframe { thickness } => {
+                    if !thickness.is_finite() || *thickness <= 0.0 { return Err(format!("Node {id} has invalid wireframe thickness")); }
+                    Mod::Wireframe { thickness: thickness.clamp(0.0001, 100.0) }.apply(&inputs[0], None)
+                }
                 GeometryOp::Join => {
                     let mut m = inputs[0].clone();
                     for next in inputs.iter().skip(1) { m.append(next, 0); }
@@ -193,6 +215,48 @@ mod tests {
         ], output: 2 };
         assert!(bad.evaluate(&cube()).unwrap_err().contains("invalid displacement"));
     }
+    #[test]
+    fn graph_adds_decimate_weld_cast_triangulate_and_wireframe_nodes() {
+        let source = cube();
+        let make = |op| GeometryGraph {
+            nodes: vec![
+                GeometryNode { id: 1, inputs: vec![], op: GeometryOp::Input },
+                GeometryNode { id: 2, inputs: vec![1], op },
+            ],
+            output: 2,
+        };
+        let (tri, _) = make(GeometryOp::Triangulate).evaluate(&source).unwrap();
+        assert!(tri.faces.iter().all(|face| face.v.len() == 3));
+        let (dec, _) = make(GeometryOp::Decimate { ratio: 0.65 }).evaluate(&source).unwrap();
+        assert!(dec.diagnostics().is_valid());
+        let (weld, _) = make(GeometryOp::Weld { distance: 0.0001 }).evaluate(&source).unwrap();
+        assert!(weld.diagnostics().is_valid());
+        let (cast, _) = make(GeometryOp::Cast { factor: 0.5 }).evaluate(&source).unwrap();
+        assert!(cast.diagnostics().is_valid());
+        let (wire, _) = make(GeometryOp::Wireframe { thickness: 0.025 }).evaluate(&source).unwrap();
+        assert!(wire.diagnostics().is_valid());
+    }
+
+    #[test]
+    fn graph_rejects_invalid_new_node_parameters() {
+        let bad = [
+            GeometryOp::Decimate { ratio: f32::NAN },
+            GeometryOp::Weld { distance: -1.0 },
+            GeometryOp::Cast { factor: f32::INFINITY },
+            GeometryOp::Wireframe { thickness: 0.0 },
+        ];
+        for op in bad {
+            let graph = GeometryGraph {
+                nodes: vec![
+                    GeometryNode { id: 1, inputs: vec![], op: GeometryOp::Input },
+                    GeometryNode { id: 2, inputs: vec![1], op },
+                ],
+                output: 2,
+            };
+            assert!(graph.evaluate(&cube()).is_err());
+        }
+    }
+
     #[test]
     fn graph_join_combines_branches() {
         let graph = GeometryGraph { nodes: vec![
