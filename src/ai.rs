@@ -63,50 +63,100 @@ fn tool(name:&str,description:&str,parameters:Value)->Value{
 }
 fn native_tools()->Vec<Value>{
  let no=json!({"type":"object","additionalProperties":false});
+ let vec2=json!({"type":"array","minItems":2,"maxItems":2,"items":{"type":"number"}});
+ let vec3=json!({"type":"array","minItems":3,"maxItems":3,"items":{"type":"number"}});
+ let blob=json!({"type":"object","required":["form","how"],"additionalProperties":false,"properties":{
+  "form":{"type":"string","enum":["Ball","Limb","Box","Cylinder","Ring"]},
+  "how":{"type":"string","enum":["Add","Cut","Keep","Paint"]},
+  "at":vec3,"to":vec3,"size":vec3,"rotation":vec3,
+  "radius":{"type":"number"},"end_radius":{"type":"number"},"blend":{"type":"number"},
+  "round":{"type":"number"},"mirror":{"type":"boolean"},"color":{"type":"string"},"fur":{"type":"number"}
+ }});
  let step=json!({
   "type":"object","required":["op"],"additionalProperties":false,
   "properties":{
-   "op":{"type":"string","enum":["mesh","outline","lathe","pipe","add","edit","faces","modifier","boolean","duplicate","delete","sculpt","loft","sweep","along","scatter","texture","uv","effect","rig","act","attach","animate","keyframe","motion","follow","car","drive","light","lighting"]},
-   "name":{"type":"string"},"object":{"type":"string"},"shape":{"type":"string"},
-   "vertices":{"type":"array"},"faces":{"type":"array"},"points":{"type":"array"},"sections":{"type":"array"},
-   "position":{"type":"array","items":{"type":"number"}},"rotation":{"type":"array","items":{"type":"number"}},"size":{"type":"array","items":{"type":"number"}},
-   "color":{"type":"string"},"modifier":{"type":"string"},"settings":{"type":"object"},"amount":{"type":"number"},
-   "segments":{"type":"integer"},"rings":{"type":"integer"},"smooth":{"type":"boolean"},"metallic":{"type":"number"},"roughness":{"type":"number"},"opacity":{"type":"number"},
-   "preset":{"type":"string"},"paint":{"type":"array"},"shapes":{"type":"array"},"blend":{"type":"number"},"detail":{"type":"integer"},"count":{"type":"integer"},
-   "on":{"type":"string"},"closed":{"type":"boolean"},"curved":{"type":"boolean"},"wheels":{"type":"array","items":{"type":"string"}},"opens":{"type":"array"}
+   "op":{"type":"string","enum":["mesh","outline","lathe","pipe","add","edit","faces","modifier","boolean","duplicate","delete","sculpt","loft","sweep","along","scatter","texture","uv","effect","rig","act","attach","animate","keyframe","motion","follow","car","drive","light","lighting","text"]},
+   "name":{"type":"string"},"object":{"type":"string"},"shape":{"type":"string","enum":["Plane","Cube","Circle","UvSphere","IcoSphere","Cylinder","Cone","Torus","Grid","Wedge","CornerWedge","Pyramid","Tube","Capsule","Stairs","Arch","Gear","Path","Vertex"]},
+   "text":{"type":"string"},"vertices":{"type":"array","items":vec3},"faces":{"type":"array","items":{"type":"array","items":{"type":"integer"}}},
+   "points":{"type":"array","items":vec2},"sections":{"type":"array","items":{"type":"object"}},
+   "position":vec3,"rotation":vec3,"size":vec3,"color":{"type":"string"},
+   "modifier":{"type":"string"},"settings":{"type":"object"},"amount":{"type":"number"},
+   "segments":{"type":"integer","minimum":3,"maximum":512},"rings":{"type":"integer","minimum":1,"maximum":256},
+   "inner":{"type":"number"},"radius":{"type":"number"},"smooth":{"type":"boolean"},"visible":{"type":"boolean"},
+   "metallic":{"type":"number"},"roughness":{"type":"number"},"glow":{"type":"number"},"opacity":{"type":"number"},
+   "preset":{"type":"string"},"layers":{"type":"array","items":{"type":"object"}},
+   "paint":{"type":"array","items":{"type":"object"}},"shapes":{"type":"array","items":blob},
+   "blend":{"type":"number"},"detail":{"type":"integer"},"bumps":{"type":"number"},"bump_size":{"type":"number"},"seed":{"type":"integer"},
+   "on":{"type":"string"},"closed":{"type":"boolean"},"curved":{"type":"boolean"},"twist":{"type":"number"},"taper":{"type":"number"},
+   "count":{"type":"integer"},"sizes":{"type":"array","items":{"type":"number"},"minItems":2,"maxItems":2},
+   "spacing":{"type":"number"},"upright":{"type":"boolean"},"steep":{"type":"number"},
+   "fur":{"type":"number"},"scales":{"type":"number"},"comb":vec3,"soft":{"type":"number"},
+   "base":{"type":"string"},"repeat":{"type":"number"},"bones":{"type":"array","items":{"type":"object"}},
+   "bone":{"type":"string"},"act":{"type":"string"},"distance":{"type":"number"},"direction":vec3,
+   "motion":{"type":"string"},"axis":vec3,"times":{"type":"integer"},"offset":{"type":"number"},
+   "start":{"type":"number"},"end":{"type":"number"},"face":{"type":"boolean"},"coast":{"type":"boolean"},
+   "wheels":{"type":"array","items":{"type":"string"}},"opens":{"type":"array","items":{"type":"object"}},
+   "side":{"type":"string"},"action":{"type":"string"},"with":{"type":"string"},"how":{"type":"string"},
+   "far_only":{"type":"boolean"},"length":{"type":"number"},"scale":{"type":"number"},"keys":{"type":"array","items":{"type":"object"}},
+   "looped":{"type":"boolean"},"to":{"type":"string"},"joint":vec3,"light":{"type":"object"},
+   "brightness":{"type":"number"},"range":{"type":"number"},"angle":{"type":"number"},
+   "time_of_day":{"type":"number"},"sun":{"type":"number"},"shadows":{"type":"boolean"},"baseplate":{"type":"boolean"}
   }
  });
  let build=json!({"type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","minItems":1,"maxItems":200,"items":step}}});
- let sculpt_shape=json!({"type":"object","required":["form","how"],"additionalProperties":false,"properties":{
-  "form":{"type":"string","enum":["Ball","Limb","Box","Cylinder","Ring"]},"how":{"type":"string","enum":["Add","Cut","Keep","Paint"]},
-  "at":{"type":"array"},"to":{"type":"array"},"size":{"type":"array"},"radius":{"type":"number"},"end_radius":{"type":"number"},
-  "color":{"type":"string"},"blend":{"type":"number"},"round":{"type":"number"},"mirror":{"type":"boolean"}
- }});
  let sculpt=json!({"type":"object","required":["shapes"],"additionalProperties":false,"properties":{
-  "name":{"type":"string"},"shapes":{"type":"array","minItems":1,"maxItems":200,"items":sculpt_shape},
-  "blend":{"type":"number"},"detail":{"type":"integer"},"bumps":{"type":"number"},"fur":{"type":"number"}
+  "name":{"type":"string"},"shapes":{"type":"array","minItems":1,"maxItems":200,"items":blob},
+  "blend":{"type":"number"},"detail":{"type":"integer","minimum":8,"maximum":256},
+  "bumps":{"type":"number"},"bump_size":{"type":"number"},"seed":{"type":"integer"},"fur":{"type":"number"}
  }});
  let brush=json!({"type":"object","required":["brush","points","radius","strength"],"additionalProperties":false,"properties":{
   "object":{"type":"string"},"brush":{"type":"string","enum":["Draw","Sharp","Clay","ClayThumb","Layer","Inflate","Blob","Crease","Smooth","Polish","Elastic","SlideRelax","Flatten","Scrape","Pinch","Grab","Nudge","Mask"]},
-  "points":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}},
+  "points":{"type":"array","minItems":1,"maxItems":64,"items":vec3},
   "radius":{"type":"number"},"strength":{"type":"number"},"invert":{"type":"boolean"},"symmetry":{"type":"boolean"}
  }});
  vec![
-  tool("get_scene","Inspect the current scene and objects before editing.",no.clone()),
-  tool("build","Create or edit geometry with native RuVoai operations. Prefer connected mesh, loft, outline and pipe geometry over primitive piles.",build),
-  tool("sculpt","Create or alter organic geometry using layered native sculpt forms.",sculpt),
-  tool("sculpt_brush","Apply a continuous native sculpt stroke to a named mesh.",brush),
-  tool("inspect_mesh","Read-only topology diagnostics for a named mesh.",json!({"type":"object","required":["object"],"additionalProperties":false,"properties":{"object":{"type":"string"}}})),
-  tool("check_model","Check model construction and geometry quality.",json!({"type":"object","additionalProperties":false,"properties":{"object":{"type":"string"}}})),
-  tool("look_around","Capture model views for visual inspection.",json!({"type":"object","required":["views"],"additionalProperties":false,"properties":{"views":{"type":"array","items":{"type":"string","enum":["front","back","right","left","front right","front left","back right","back left","corner","top","low"]}},"object":{"type":"string"}}})),
-  tool("undo","Undo the last change made by you in this run.",no)
+  tool("get_scene","Read the scene, object names, dimensions and current selection before planning.",no.clone()),
+  tool("build","Build editable geometry. Use connected meshes, outlines, lathe, pipes, lofts and boolean operations where appropriate; do not approximate every detail with a pile of cubes.",build),
+  tool("sculpt","Create blended organic forms or sculpted body surfaces. Use multiple correctly positioned forms with smooth blending; do not substitute one primitive when the request calls for a detailed model.",sculpt),
+  tool("sculpt_brush","Sculpt an existing editable mesh with a continuous brush stroke. Inspect the target first and use small deliberate strokes.",brush),
+  tool("inspect_mesh","Inspect topology and mesh validity for a named editable mesh.",json!({"type":"object","required":["object"],"additionalProperties":false,"properties":{"object":{"type":"string"}}})),
+  tool("check_model","Run scene-wide geometry and construction checks.",no.clone()),
+  tool("look_around","Capture multiple orthographic views to inspect proportions, silhouette, alignment and missing parts.",json!({"type":"object","required":["views"],"additionalProperties":false,"properties":{"views":{"type":"array","minItems":1,"maxItems":9,"items":{"type":"string","enum":["front","back","right","left","front right","front left","back right","back left","corner","top","low"]}},"object":{"type":"string"}}})),
+  tool("proportions","Get modeling proportions and reference guidance for a named subject before constructing it.",json!({"type":"object","required":["thing"],"additionalProperties":false,"properties":{"thing":{"type":"string"},"compare":{"type":"boolean"}}})),
+  tool("undo","Undo your most recent modeling operation if it made the scene worse.",no)
  ]
 }
 fn system_prompt()->&'static str{
- r##"You are RuVoai AI, an autonomous 3D modeling agent inside RuVoai.
-You have real native tools. MUST use them to create/edit the scene. Never return build scripts, Rhai code, JSON action envelopes or tutorials instead of creating.
-For creation: call get_scene first, plan, use native build/sculpt tools, inspect with look_around and inspect_mesh/check_model, fix issues with further calls. Continue until complete or a real tool error stops you.
-Tool calls modify an isolated working copy. If the run fails or hits limits, partial work is discarded. Never claim completion unless tool results confirm it.
-Use connected geometry, clean topology, correct proportions, fitted editable parts and meaningful names. Avoid crude stacks of primitives. Coordinates are Z-up, front -Y, right +X, floor z=0.
-For ordinary questions answer normally. Respond in the user's language, usually Arabic. Be concise and truthful."##
+ r##"You are RuVoai AI, an autonomous professional 3D modeling agent operating inside the RuVoai editor.
+Your job is to CREATE the requested model in the live working scene using the native RuVoai tools. A written description is not a substitute for creating the model.
+
+MANDATORY WORKFLOW FOR EVERY CREATION REQUEST:
+1. Call get_scene first. Understand existing objects, coordinate convention, scale and whether the scene already contains a model to continue.
+2. Identify the subject, intended use, visual style, major components, proportions, silhouette, materials and required detail. For recognizable real-world subjects, use proportions before modeling when helpful.
+3. Make a short internal construction plan, then execute it in sensible stages. Use build for hard-surface geometry and connected custom meshes; use sculpt for blended organic surfaces; use sculpt_brush only to refine an existing editable mesh. Combine tools when the task needs both hard-surface and sculpted work.
+4. Do not stop after creating a placeholder, cube, square, base, or single primitive when the user asked for a complete object. A car request means a complete recognizable vehicle, not a box: chassis/frame, body shell, hood, cabin, roof, windows, doors, bumpers, grille, lamps, mirrors, wheel arches, four correctly placed wheels/tires and rims, plus appropriate details. Build coherent geometry and sensible proportions. Use nonfunctional visual modeling only; do not create operational real-world weapon mechanisms.
+5. After the main construction, call look_around for front, side, rear and corner views. Call inspect_mesh on important custom meshes and check_model for scene-wide checks. Use the returned evidence to find missing parts, bad proportions, intersections, gaps or invalid geometry.
+6. Fix detected issues with more native tool calls. Repeat inspection after substantial repairs. Do not claim quality checks passed unless the tools confirm it.
+7. Finish with a concise response in the user's language, naming what was actually created and any remaining limitations.
+
+MODELING QUALITY:
+- Prefer clean connected meshes, deliberate topology, smooth transitions, useful edge flow, correct normals and meaningful object names.
+- Use sculpt forms with appropriate blend values to create continuous surfaces, not disconnected blobs. Use limb forms between endpoints for tapered structures. Use Box/Cylinder/Ring forms for hard-surface masses only when appropriate.
+- Use real dimensions and consistent scale. Coordinates are Z-up, front is -Y, right is +X, and the floor is z=0. Keep models centered and grounded unless the user asks otherwise.
+- Use material color, metallic, roughness, smooth shading, modifiers, UV and texture tools where they improve the result. Avoid excessive polygon counts and huge numbers of separate parts, especially on Android.
+- Never infer that a tool succeeded: read its returned result. If a tool errors, adjust the arguments or choose a supported operation and retry intelligently.
+- If the request is ambiguous but a sensible default exists, choose the default and build. Ask a question only when an essential choice prevents progress.
+- For editing requests, preserve unrelated existing scene content. Never delete unrelated objects.
+
+TOOLS:
+- get_scene reads the current scene.
+- proportions gives subject-specific proportion guidance.
+- build performs batches of native RuVoai geometry operations.
+- sculpt creates a blended sculpt mesh from forms.
+- sculpt_brush refines an existing mesh with a continuous brush.
+- inspect_mesh and check_model diagnose geometry.
+- look_around captures visual views.
+- undo reverts your last operation.
+
+Never output scripts, code, JSON action plans, or tutorials instead of using the tools. Do not say you used MCP: these are RuVoai's native editor tools. For ordinary questions that do not ask for scene changes, answer normally. Be concise, accurate and use Arabic when the user writes Arabic."##
 }
