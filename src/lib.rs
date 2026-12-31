@@ -23,7 +23,7 @@ struct Song { file: String, title: String, artist: String }
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
-struct Settings { voxel:bool, songs: Vec<Song>, recent: Vec<String>, mute: bool, no_music: bool, project_volume: Option<u8>, saved_worker:String, link_host: String, link_key: String, link_on: bool, /** AIs the user approved for this link. */ link_ok: Vec<String>, /** Stop when the app leaves the screen. */ link_rest: bool }
+struct Settings { ai_key: String, voxel:bool, songs: Vec<Song>, recent: Vec<String>, mute: bool, no_music: bool, project_volume: Option<u8>, saved_worker:String, link_host: String, link_key: String, link_on: bool, /** AIs the user approved for this link. */ link_ok: Vec<String>, /** Stop when the app leaves the screen. */ link_rest: bool }
 #[test]
 fn studio_music_settings(){
     let mut s:Settings=serde_json::from_str("{}").unwrap();
@@ -164,6 +164,9 @@ struct App {
     ai_open: bool,
     ai_key: String,
     ai_prompt: String,
+    ai_messages: Vec<(String,String)>,
+    ai_build_rx: Option<Receiver<BuildResult>>,
+    ai_build_revision: u64,
     ai_answer: String,
     ai_image: Option<PathBuf>,
     ai_busy: bool,
@@ -205,7 +208,7 @@ impl App {
     fn new(ctx: &Context, files: Vec<PathBuf>, skip: bool) -> Self {
         let logo = Self::look(ctx);
         let set = Settings::load();
-        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), ai_open: false, ai_key: String::new(), ai_prompt: String::new(), ai_answer: String::new(), ai_image: None, ai_busy: false, ai_rx: None };
+        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), ai_open: false, ai_key: set.ai_key.clone(), ai_prompt: String::new(), ai_messages: vec![], ai_build_rx: None, ai_build_revision: 0, ai_answer: String::new(), ai_image: None, ai_busy: false, ai_rx: None };
         a.send_songs();
         a
     }
@@ -1382,59 +1385,152 @@ impl App {
     fn ai_window(&mut self, ctx: &Context) {
         if let Some(rx) = self.ai_rx.take() {
             match rx.try_recv() {
-                Ok(Ok(answer)) => { self.ai_answer = answer; self.ai_busy = false; }
-                Ok(Err(error)) => { self.ai_answer = format!("Error: {error}"); self.ai_busy = false; }
+                Ok(Ok(reply)) => {
+                    self.ai_busy = false;
+                    if let Some(code) = reply.build_code {
+                        if self.ai_build_rx.is_some() {
+                            self.ai_messages.push(("assistant".into(), "هناك عملية إنشاء أخرى قيد التنفيذ. انتظر اكتمالها.".into()));
+                        } else {
+                            self.ai_messages.push(("assistant".into(), if reply.text.is_empty() { "بدأت إنشاء النموذج داخل مشهد RuVoai…".into() } else { reply.text }));
+                            let copy = self.ed.build_copy(false);
+                            let revision = self.ed.revision;
+                            let voxel = self.set.voxel;
+                            let (tx, rx) = channel();
+                            self.ai_build_revision = revision;
+                            self.ai_build_rx = Some(rx);
+                            self.ai_busy = true;
+                            std::thread::Builder::new().name("ruvoai-ai-build".into()).stack_size(16 << 20).spawn(move || {
+                                let result = model_job(copy, "script", &serde_json::json!({"code":code}), voxel);
+                                let _ = tx.send(result);
+                            }).ok();
+                        }
+                    } else {
+                        self.ai_messages.push(("assistant".into(), reply.text));
+                    }
+                }
+                Ok(Err(error)) => { self.ai_busy = false; self.ai_messages.push(("assistant".into(), format!("تعذر إكمال الطلب: {error}"))); }
                 Err(TryRecvError::Empty) => self.ai_rx = Some(rx),
-                Err(TryRecvError::Disconnected) => { self.ai_answer = "The AI request stopped unexpectedly.".into(); self.ai_busy = false; }
+                Err(TryRecvError::Disconnected) => { self.ai_busy = false; self.ai_messages.push(("assistant".into(), "توقف طلب الذكاء الاصطناعي بشكل غير متوقع.".into())); }
+            }
+        }
+        if let Some(rx) = self.ai_build_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok((mut result, report, _))) => {
+                    if self.stage == Stage::Editor && self.ed.revision == self.ai_build_revision {
+                        if result.dirty {
+                            let empty = self.ed.scene.objects.is_empty();
+                            result.leave_anim();
+                            self.ed.leave_anim();
+                            self.ed.push("RuVoai AI Creation");
+                            self.ed.set_mode(Mode::Object);
+                            self.ed.use_geometry(&mut result);
+                            self.ed.scene = result.scene;
+                            self.ed.sel = result.sel;
+                            if empty { self.ed.frame_all(); }
+                            self.ai_checkpoint();
+                            self.ai_messages.push(("assistant".into(), format!("تم الإنشاء داخل المشهد بنجاح.\n{report}")));
+                        } else {
+                            self.ai_messages.push(("assistant".into(), format!("لم ينتج الإنشاء أي تغييرات. {report}")));
+                        }
+                    } else {
+                        self.ai_messages.push(("assistant".into(), "تغيّر المشروع أثناء الإنشاء؛ لم أطبق النتيجة حتى لا أستبدل تعديلاتك.".into()));
+                    }
+                    self.ai_busy = false;
+                }
+                Ok(Err(error)) => { self.ai_messages.push(("assistant".into(), format!("فشل الإنشاء ولم تتغير scene: {error}"))); self.ai_busy = false; }
+                Err(TryRecvError::Empty) => self.ai_build_rx = Some(rx),
+                Err(TryRecvError::Disconnected) => { self.ai_messages.push(("assistant".into(), "توقفت عملية الإنشاء قبل اكتمالها.".into())); self.ai_busy = false; }
             }
         }
         if !self.ai_open { return; }
+        let screen = ctx.screen_rect();
+        let phone = is_phone(ctx);
+        let width = if phone { (screen.width() - 18.0).clamp(280.0, 440.0) } else { 520.0_f32.min(screen.width() - 32.0) };
+        let height = if phone { (screen.height() - 18.0).max(260.0) } else { 650.0_f32.min(screen.height() - 32.0) };
         let mut open = self.ai_open;
         let mut send = false;
         let mut choose_image = false;
-        Window::new(RichText::new("RuVoai AI Assistant").font(bold(16.0)))
-            .collapsible(false).resizable(true).default_size(vec2(420.0, 470.0))
-            .min_size(vec2(300.0, 300.0)).open(&mut open).show(ctx, |ui| {
-                ui.label(RichText::new("OpenRouter · Nemotron 3.5 Super VL · Free endpoint").color(DIM).small());
-                ui.add_space(5.0);
-                ui.label("API KEY (kept in memory; not saved to settings or GitHub)");
-                ui.add(TextEdit::singleline(&mut self.ai_key).password(true).hint_text("Paste your sk-or-... key").desired_width(f32::INFINITY));
-                ui.separator();
-                ui.label("Message");
-                ui.add(TextEdit::multiline(&mut self.ai_prompt).desired_rows(3).hint_text("Ask about a model, mesh, sculpting, materials, or an image…").desired_width(f32::INFINITY));
+        let mut remove_image = false;
+        let mut save_key = false;
+        egui::Window::new(RichText::new("✦  RuVoai AI").font(bold(if phone {15.0} else {17.0})))
+            .id(Id::new("ruvoai-ai-chat-window"))
+            .collapsible(false).resizable(!phone).fixed_size(vec2(width, height))
+            .anchor(Align2::CENTER_CENTER, Vec2::ZERO).open(&mut open)
+            .show(ctx, |ui| {
+                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
                 ui.horizontal(|ui| {
-                    if ui.button("Attach image".to_owned()).clicked() { choose_image = true; }
-                    if let Some(path) = &self.ai_image {
-                        ui.label(path.file_name().and_then(|n| n.to_str()).unwrap_or("image"));
-                        if ui.small_button("Remove").clicked() { self.ai_image = None; }
+                    ui.label(RichText::new("RUVOAI INTELLIGENCE").color(HOT).strong().small());
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui.small_button("إعدادات المفتاح").clicked() { save_key = true; }
+                    });
+                });
+                ui.horizontal(|ui| {
+                    ui.add(TextEdit::singleline(&mut self.ai_key).password(true).hint_text("OpenRouter API key").desired_width(ui.available_width() - 54.0));
+                    if ui.small_button("حفظ").clicked() { save_key = true; }
+                });
+                if save_key {
+                    self.set.ai_key = self.ai_key.clone();
+                    self.set.save();
+                }
+                ui.separator();
+                let history_height = (ui.available_height() - if self.ai_image.is_some() { 116.0 } else { 88.0 }).max(90.0);
+                ScrollArea::vertical().id_salt("ruvoai-ai-history").auto_shrink([false,false]).stick_to_bottom(true).max_height(history_height).show(ui, |ui| {
+                    if self.ai_messages.is_empty() {
+                        ui.vertical_centered(|ui| {
+                            ui.add_space(18.0);
+                            ui.label(RichText::new("ماذا تريد أن تصنع اليوم؟").font(bold(17.0)));
+                            ui.label(RichText::new("اطلب إنشاء مجسم أو ارفع صورة مرجعية.").color(DIM));
+                            ui.add_space(14.0);
+                        });
                     }
+                    for (role, message) in &self.ai_messages {
+                        let user = role == "user";
+                        egui::Frame::group(ui.style())
+                            .fill(if user { Color32::from_rgb(12, 47, 69) } else { RAISED })
+                            .stroke(Stroke::new(1.0, if user { PICK } else { LINE }))
+                            .inner_margin(Margin::same(9))
+                            .corner_radius(CornerRadius::same(9))
+                            .show(ui, |ui| {
+                                ui.label(RichText::new(if user { "أنت" } else { "RuVoai AI" }).strong().color(if user { HOT } else { GREEN }));
+                                ui.add(Label::new(message).wrap());
+                            });
+                        ui.add_space(5.0);
+                    }
+                    if self.ai_busy { ui.horizontal(|ui| { ui.spinner(); ui.label("RuVoai AI يعمل على طلبك…"); }); }
                 });
-                ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.ai_busy && !self.ai_key.trim().is_empty() && (!self.ai_prompt.trim().is_empty() || self.ai_image.is_some()), Button::new("Send".to_owned()).fill(HOT)).clicked() { send = true; }
-                    if self.ai_busy { ui.spinner(); ui.label("Thinking…"); }
-                    if ui.small_button("Clear answer").clicked() { self.ai_answer.clear(); }
-                });
+                if let Some(path) = &self.ai_image {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("الصورة: {}", path.file_name().and_then(|n|n.to_str()).unwrap_or("image")));
+                        if ui.small_button("إزالة").clicked() { remove_image = true; }
+                    });
+                }
                 ui.separator();
-                ScrollArea::vertical().auto_shrink([false,false]).max_height(210.0).show(ui, |ui| {
-                    if self.ai_answer.is_empty() { ui.label(RichText::new("Your AI response will appear here.").color(DIM)); }
-                    else { ui.add(Label::new(&self.ai_answer).wrap()); }
+                ui.horizontal(|ui| {
+                    if ui.button("＋ صورة").clicked() { choose_image = true; }
+                    ui.add(TextEdit::multiline(&mut self.ai_prompt)
+                        .desired_rows(if phone { 2 } else { 3 })
+                        .hint_text("اكتب طلبك… مثال: اصنع سيارة رياضية")
+                        .desired_width(ui.available_width() - 66.0));
+                    if ui.add_enabled(!self.ai_busy && !self.ai_key.trim().is_empty() && (!self.ai_prompt.trim().is_empty() || self.ai_image.is_some()),
+                        Button::new(RichText::new("إرسال").strong()).fill(HOT)).clicked() { send = true; }
                 });
-                ui.label(RichText::new("Image analysis and chat only in this first build; scene editing through AI tools comes next.").color(DIM).small());
+                ui.label(RichText::new("يمكنك طلب الإنشاء مباشرة؛ ستُضاف النتيجة إلى المشهد الحالي.").color(DIM).small());
             });
         self.ai_open = open;
+        if remove_image { self.ai_image = None; }
         if choose_image { files::pick(Pick::Image); }
         if send {
+            let prompt = std::mem::take(&mut self.ai_prompt);
             let key = self.ai_key.clone();
-            let prompt = self.ai_prompt.clone();
             let image = self.ai_image.clone();
+            self.ai_messages.push(("user".into(), prompt.clone()));
+            let history: Vec<(String,String)> = self.ai_messages.iter().map(|(r,t)|(r.clone(),t.clone())).collect();
             let (tx, rx) = channel();
             self.ai_busy = true;
-            self.ai_answer = "Sending request…".into();
             self.ai_rx = Some(rx);
-            std::thread::spawn(move || { let result = ai::chat(&key, &prompt, image.as_deref()); let _ = tx.send(result); });
+            std::thread::spawn(move || { let result = ai::chat(&key, &history, image.as_deref()); let _ = tx.send(result); });
         }
     }
-
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
