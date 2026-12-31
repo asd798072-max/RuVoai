@@ -7,7 +7,7 @@ use glam::Vec3;
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Tab { #[default] Object, Mods, Mat, Geometry, Sculpt, Scene, Fx }
 #[derive(Default)]
-pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, graph_object: Option<u64>, graph_ops: Vec<GeometryOp>, /** The explorer has its own panel. */ pub split: bool }
+pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, graph_object: Option<u64>, graph_ops: Vec<GeometryOp>, graph_positions: Vec<Pos2>, /** The explorer has its own panel. */ pub split: bool }
 
 fn label(ui: &mut Ui, s: &str) { ui.allocate_ui_with_layout(vec2(94.0, 26.0), Layout::left_to_right(Align::Center), |ui| { ui.set_min_size(vec2(94.0, 26.0)); ui.add(Label::new(RichText::new(s).color(DIM)).truncate()); }); }
 fn row<R>(ui: &mut Ui, s: &str, f: impl FnOnce(&mut Ui) -> R) -> R { ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), Layout::left_to_right(Align::Center), |ui| { label(ui, s); f(ui) }).inner }
@@ -352,6 +352,66 @@ impl Panels {
             if btn(ui, "＋ Displace").clicked() { self.graph_ops.push(GeometryOp::Displace { strength: 0.1, scale: 1.0, seed: 1 }); }
             if btn(ui, "＋ Solidify").clicked() { self.graph_ops.push(GeometryOp::Solidify { thickness: 0.1, offset: -1.0 }); }
         });
+        // A draggable visual graph canvas. The visible links mirror the current
+        // execution chain; detailed node parameters remain editable below.
+        if !self.graph_ops.is_empty() {
+            if self.graph_positions.len() != self.graph_ops.len() {
+                self.graph_positions = (0..self.graph_ops.len())
+                    .map(|i| pos2(12.0 + i as f32 * 150.0, 34.0))
+                    .collect();
+            }
+            head(ui, "Node Graph · Visual Layout");
+            ui.label(RichText::new("Drag nodes to arrange the graph. Ports and wires show the current evaluation flow.").color(DIM).small());
+            let content_width = (self.graph_ops.len() as f32 * 150.0 + 24.0).max(ui.available_width());
+            ScrollArea::horizontal().id_salt("geometry_graph_canvas_scroll").show(ui, |ui| {
+                ui.set_min_width(content_width);
+                let (canvas, _) = ui.allocate_exact_size(vec2(content_width, 142.0), Sense::hover());
+                let painter = ui.painter_at(canvas);
+                painter.rect_filled(canvas, 8.0, BG);
+                for i in 0..self.graph_ops.len().saturating_sub(1) {
+                    let a = canvas.min + self.graph_positions[i].to_vec2() + vec2(112.0, 28.0);
+                    let b = canvas.min + self.graph_positions[i + 1].to_vec2() + vec2(0.0, 28.0);
+                    let bend = (b.x - a.x).max(18.0) * 0.5;
+                    let p1 = a + vec2(bend, 0.0);
+                    let p2 = b - vec2(bend, 0.0);
+                    let mut previous = a;
+                    for step in 1..=12 {
+                        let t = step as f32 / 12.0;
+                        let u = 1.0 - t;
+                        let point = a * (u*u*u) + p1 * (3.0*u*u*t) + p2 * (3.0*u*t*t) + b * (t*t*t);
+                        painter.line_segment([previous, point], Stroke::new(2.0, Color32::from_rgb(80, 170, 220)));
+                        previous = point;
+                    }
+                }
+                for i in 0..self.graph_ops.len() {
+                    let pos = canvas.min + self.graph_positions[i].to_vec2();
+                    let card = Rect::from_min_size(pos, vec2(112.0, 56.0));
+                    let response = ui.interact(card, ui.id().with(("geometry_graph_node", i)), Sense::drag());
+                    if response.dragged() {
+                        self.graph_positions[i] += response.drag_delta();
+                    }
+                    painter.rect_filled(card, 7.0, RAISED);
+                    painter.line_segment([card.left_top(), card.right_top()], Stroke::new(2.0, RED));
+                    let name = match &self.graph_ops[i] {
+                        GeometryOp::Subdivide { .. } => "Subdivision",
+                        GeometryOp::Smooth { .. } => "Smooth",
+                        GeometryOp::Transform { .. } => "Transform",
+                        GeometryOp::Array { .. } => "Array",
+                        GeometryOp::Mirror { .. } => "Mirror",
+                        GeometryOp::Bevel { .. } => "Bevel",
+                        GeometryOp::Displace { .. } => "Displace",
+                        GeometryOp::Solidify { .. } => "Solidify",
+                        GeometryOp::Join => "Join",
+                        GeometryOp::Input => "Group Input",
+                    };
+                    painter.text(card.center(), Align2::CENTER_CENTER, name, FontId::proportional(12.0), TEXT);
+                    painter.circle_filled(pos + vec2(0.0, 28.0), 5.0, Color32::from_rgb(80, 170, 220));
+                    painter.circle_filled(pos + vec2(112.0, 28.0), 5.0, Color32::from_rgb(95, 190, 130));
+                    if response.hovered() { painter.rect_stroke(card, 7.0, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside); }
+                }
+            });
+            ui.add_space(4.0);
+        }
         let mut remove = None;
         let mut move_node = None;
         let graph_len = self.graph_ops.len();
