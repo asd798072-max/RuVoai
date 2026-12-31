@@ -159,6 +159,74 @@ pub fn share(s: &mut Scene, id: u64, with: u64) -> R<()> {
     o.attach = Some(with);
     Ok(())
 }
+/// Paint a bone's influence over a spherical region in the mesh's local coordinates.
+/// The other influences are renormalized and limited to four per vertex.
+pub fn paint_weights(s: &mut Scene, id: u64, bone_name: &str, center: Vec3, radius: f32, amount: f32, mode: &str) -> R<usize> {
+    if !center.is_finite() || !radius.is_finite() || !(1e-4..=1e5).contains(&radius) {
+        return Err("weight paint center must be finite and radius must be from 0.0001 to 100000".into());
+    }
+    if !amount.is_finite() || !(0.0..=1.0).contains(&amount) {
+        return Err("weight paint amount must be from 0 to 1".into());
+    }
+    if !["Add", "Subtract", "Set"].iter().any(|x| x.eq_ignore_ascii_case(mode)) {
+        return Err("weight paint mode must be Add, Subtract or Set".into());
+    }
+    let bone_index = {
+        let o = s.get(id).ok_or("no such object")?;
+        let skin = o.skin.as_ref().ok_or("rig this mesh before painting weights")?;
+        skin.bones.iter().position(|b| s.get(b.id).is_some_and(|x| x.name.eq_ignore_ascii_case(bone_name)))
+            .ok_or_else(|| format!("there is no bone named {bone_name} on this rig"))?
+    };
+    let o = s.get_mut(id).ok_or("no such object")?;
+    let mesh = o.mesh.clone();
+    let skin = Arc::make_mut(o.skin.as_mut().ok_or("rig this mesh before painting weights")?);
+    if skin.weights.len() != mesh.pos.len() {
+        skin.weights = skin.weigh(&mesh);
+    }
+    let target = bone_index as u16;
+    let mut changed = 0usize;
+    for (i, p) in mesh.pos.iter().enumerate() {
+        let d = p.distance(center) / radius;
+        if d >= 1.0 { continue; }
+        let fall = { let t = 1.0 - d; t * t * (3.0 - 2.0 * t) };
+        let old = skin.weights[i];
+        let mut values: Vec<(u16, f32)> = (0..4).filter_map(|j| {
+            (old.1[j] > 0.0 && (old.0[j] as usize) < skin.bones.len()).then_some((old.0[j], old.1[j]))
+        }).collect();
+        let current = values.iter().find(|x| x.0 == target).map_or(0.0, |x| x.1);
+        let next = match mode.to_ascii_lowercase().as_str() {
+            "add" => (current + amount * fall).clamp(0.0, 1.0),
+            "subtract" => (current - amount * fall).clamp(0.0, 1.0),
+            _ => current + (amount - current) * fall,
+        };
+        if (next - current).abs() < 1e-5 { continue; }
+        values.retain(|x| x.0 != target);
+        let sum_other: f32 = values.iter().map(|x| x.1).sum();
+        let remain = 1.0 - next;
+        if !values.is_empty() && sum_other > 1e-8 {
+            for x in &mut values { x.1 = x.1 / sum_other * remain; }
+        } else if next < 1.0 {
+            // A vertex with no alternative influence must remain normalized.
+            values.clear();
+        }
+        if next > 1e-6 { values.push((target, next)); }
+        values.sort_by(|a, b| b.1.total_cmp(&a.1));
+        if values.len() > 4 {
+            if let Some(k) = values.iter().position(|x| x.0 == target) {
+                let picked = values.remove(k);
+                values.truncate(3);
+                values.push(picked);
+            } else { values.truncate(4); }
+        }
+        let total: f32 = values.iter().map(|x| x.1).sum();
+        let mut out = ([0u16; 4], [0.0f32; 4]);
+        if total > 1e-8 {
+            for (j, x) in values.iter().enumerate() { out.0[j] = x.0; out.1[j] = x.1 / total; }
+        }
+        if out != old { skin.weights[i] = out; changed += 1; }
+    }
+    Ok(changed)
+}
 impl Scene {
     /// Bones whose model is gone go too, and a model with a bone missing lets the rest go.
     pub fn sweep(&mut self) {
