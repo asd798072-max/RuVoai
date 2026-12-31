@@ -34,7 +34,11 @@ impl Stroke {
         Stroke { nb: m.neighbors(), nrm: m.vertex_normals(), boundary, grabbed: vec![], hit: Vec::new(), old: Vec::new(), start, last: start }
     }
 }
-fn falloff(d: f32) -> f32 { let t = 1.0 - d.clamp(0.0, 1.0); t * t * (3.0 - 2.0 * t) }
+fn falloff(d: f32) -> f32 {
+    let t = 1.0 - d.clamp(0.0, 1.0);
+    // Quintic smootherstep: zero slope and curvature at the brush edge.
+    t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
+}
 
 /// One dab at `c`. Invalid input is ignored so a bad pointer sample cannot corrupt a mesh.
 pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3, r: f32, strength: f32, invert: bool, sym: bool) {
@@ -185,6 +189,18 @@ mod tests {
         ];
         m.face(&[0, 1, 2, 3]);
         m
+    }
+
+    #[test]
+    fn brush_falloff_is_smooth_and_bounded() {
+        assert!((falloff(0.0) - 1.0).abs() < 1e-6);
+        assert!(falloff(0.25) > falloff(0.5));
+        assert!(falloff(0.5) > falloff(0.75));
+        assert!(falloff(1.0).abs() < 1e-6);
+        for i in 0..=100 {
+            let value = falloff(i as f32 / 100.0);
+            assert!(value.is_finite() && (0.0..=1.0).contains(&value));
+        }
     }
 
     #[test]
