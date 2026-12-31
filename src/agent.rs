@@ -87,11 +87,11 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
             let id = find(ed, &object)?;
             let brush = match args["brush"].as_str().unwrap_or("") {
                 "Draw" => crate::sculpt::Brush::Draw, "Sharp" => crate::sculpt::Brush::Sharp,
-                "Clay" => crate::sculpt::Brush::Clay, "Layer" => crate::sculpt::Brush::Layer,
-                "Inflate" => crate::sculpt::Brush::Inflate, "Crease" => crate::sculpt::Brush::Crease,
-                "Smooth" => crate::sculpt::Brush::Smooth, "Polish" => crate::sculpt::Brush::Polish, "Elastic" => crate::sculpt::Brush::Elastic,
+                "Clay" => crate::sculpt::Brush::Clay, "ClayThumb" => crate::sculpt::Brush::ClayThumb, "Layer" => crate::sculpt::Brush::Layer,
+                "Inflate" => crate::sculpt::Brush::Inflate, "Blob" => crate::sculpt::Brush::Blob, "Crease" => crate::sculpt::Brush::Crease,
+                "Smooth" => crate::sculpt::Brush::Smooth, "Polish" => crate::sculpt::Brush::Polish, "Elastic" => crate::sculpt::Brush::Elastic, "SlideRelax" => crate::sculpt::Brush::SlideRelax,
                 "Flatten" => crate::sculpt::Brush::Flatten, "Scrape" => crate::sculpt::Brush::Scrape,
-                "Pinch" => crate::sculpt::Brush::Pinch, "Grab" => crate::sculpt::Brush::Grab,
+                "Pinch" => crate::sculpt::Brush::Pinch, "Grab" => crate::sculpt::Brush::Grab, "Nudge" => crate::sculpt::Brush::Nudge,
                 "Mask" => crate::sculpt::Brush::Mask, _ => return Err("Choose a supported sculpt brush.".into())
             };
             let points: Vec<Vec3> = serde_json::from_value(args["points"].clone()).map_err(|_| "points must be a list of [x,y,z] coordinates")?;
