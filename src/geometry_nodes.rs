@@ -1,5 +1,5 @@
 //! Small, deterministic procedural geometry graph core.
-use crate::{mesh::Mesh, modifiers::catmull_clark, ops};
+use crate::{mesh::Mesh, modifiers::{catmull_clark, Mod}, ops};
 use glam::{Mat4, Quat, Vec3};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
@@ -10,6 +10,11 @@ pub enum GeometryOp {
     Transform { translation: Vec3, rotation: Vec3, scale: Vec3 },
     Subdivide { levels: u32 },
     Smooth { factor: f32, iterations: u32 },
+    Array { count: u32, offset: Vec3, relative: bool },
+    Mirror { axis: [bool; 3], merge: f32, clip: bool },
+    Bevel { width: f32, segments: u32, angle: f32 },
+    Displace { strength: f32, scale: f32, seed: u32 },
+    Solidify { thickness: f32, offset: f32 },
     Join,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -89,12 +94,35 @@ impl GeometryGraph {
                     ops::smooth_verts(&mut m, None, factor.clamp(0.0, 1.0), (*iterations).min(100));
                     m
                 }
+                GeometryOp::Array { count, offset, relative } => {
+                    if !offset.is_finite() { return Err(format!("Node {id} has non-finite array offset")); }
+                    Mod::Array { count: (*count).clamp(1, 100), offset: *offset, relative: *relative }.apply(&inputs[0], None)
+                }
+                GeometryOp::Mirror { axis, merge, clip } => {
+                    if !merge.is_finite() || *merge < 0.0 { return Err(format!("Node {id} has invalid mirror merge distance")); }
+                    Mod::Mirror { axis: *axis, merge: merge.min(1.0), clip: *clip }.apply(&inputs[0], None)
+                }
+                GeometryOp::Bevel { width, segments, angle } => {
+                    if !width.is_finite() || !angle.is_finite() || *width < 0.0 { return Err(format!("Node {id} has invalid bevel settings")); }
+                    Mod::Bevel { width: *width, segs: (*segments).clamp(1, 12), angle: angle.clamp(0.0, 180.0) }.apply(&inputs[0], None)
+                }
+                GeometryOp::Displace { strength, scale, seed } => {
+                    if !strength.is_finite() || !scale.is_finite() || *scale <= 0.0 { return Err(format!("Node {id} has invalid displacement settings")); }
+                    Mod::Displace { strength: strength.clamp(-100.0, 100.0), scale: scale.clamp(0.001, 10000.0), seed: *seed }.apply(&inputs[0], None)
+                }
+                GeometryOp::Solidify { thickness, offset } => {
+                    if !thickness.is_finite() || !offset.is_finite() { return Err(format!("Node {id} has non-finite solidify settings")); }
+                    Mod::Solidify { thickness: thickness.clamp(-100.0, 100.0), offset: offset.clamp(-1.0, 1.0) }.apply(&inputs[0], None)
+                }
                 GeometryOp::Join => {
                     let mut m = inputs[0].clone();
                     for next in inputs.iter().skip(1) { m.append(next, 0); }
                     m
                 }
             };
+            if out.pos.len() > 2_000_000 || out.faces.len() > 2_000_000 {
+                return Err(format!("Node {id} exceeds the 2,000,000-element geometry safety limit"));
+            }
             cache.insert(id, out.clone());
             Ok(out)
         }
@@ -134,6 +162,31 @@ mod tests {
         assert!(cycle.validate().unwrap_err().contains("Cycle"));
         let missing = GeometryGraph { nodes: vec![GeometryNode { id: 1, inputs: vec![8], op: GeometryOp::Smooth { factor: 0.2, iterations: 1 } }], output: 1 };
         assert!(missing.validate().unwrap_err().contains("missing input"));
+    }
+    #[test]
+    fn procedural_nodes_array_mirror_and_solidify() {
+        let source = cube();
+        let graph = GeometryGraph { nodes: vec![
+            GeometryNode { id: 1, inputs: vec![], op: GeometryOp::Input },
+            GeometryNode { id: 2, inputs: vec![1], op: GeometryOp::Array { count: 3, offset: Vec3::new(2.0,0.0,0.0), relative: false } },
+        ], output: 2 };
+        let (array, stats) = graph.evaluate(&source).unwrap();
+        assert_eq!(stats.output_faces, source.faces.len() * 3);
+        assert_eq!(array.pos.len(), source.pos.len() * 3);
+        let solid = GeometryGraph { nodes: vec![
+            GeometryNode { id: 1, inputs: vec![], op: GeometryOp::Input },
+            GeometryNode { id: 2, inputs: vec![1], op: GeometryOp::Solidify { thickness: 0.1, offset: -1.0 } },
+        ], output: 2 };
+        let (thick, _) = solid.evaluate(&build(Prim::Plane, &Prim::Plane.defaults())).unwrap();
+        assert!(thick.diagnostics().is_valid());
+    }
+    #[test]
+    fn graph_rejects_non_finite_parameters() {
+        let bad = GeometryGraph { nodes: vec![
+            GeometryNode { id: 1, inputs: vec![], op: GeometryOp::Input },
+            GeometryNode { id: 2, inputs: vec![1], op: GeometryOp::Displace { strength: f32::NAN, scale: 1.0, seed: 0 } },
+        ], output: 2 };
+        assert!(bad.evaluate(&cube()).unwrap_err().contains("invalid displacement"));
     }
     #[test]
     fn graph_join_combines_branches() {
