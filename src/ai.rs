@@ -58,17 +58,48 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
  Err("وصل النموذج إلى الحد الأقصى لجولات الأدوات قبل إرسال الرد النهائي. لم يتم اعتماد نتيجة جزئية.".into())
 }
 
+fn tool(name:&str,description:&str,parameters:Value)->Value{
+ json!({"type":"function","function":{"name":name,"description":description,"parameters":parameters}})
+}
 fn native_tools()->Vec<Value>{
  let no=json!({"type":"object","additionalProperties":false});
+ let step=json!({
+  "type":"object","required":["op"],"additionalProperties":false,
+  "properties":{
+   "op":{"type":"string","enum":["mesh","outline","lathe","pipe","add","edit","faces","modifier","boolean","duplicate","delete","sculpt","loft","sweep","along","scatter","texture","uv","effect","rig","act","attach","animate","keyframe","motion","follow","car","drive","light","lighting"]},
+   "name":{"type":"string"},"object":{"type":"string"},"shape":{"type":"string"},
+   "vertices":{"type":"array"},"faces":{"type":"array"},"points":{"type":"array"},"sections":{"type":"array"},
+   "position":{"type":"array","items":{"type":"number"}},"rotation":{"type":"array","items":{"type":"number"}},"size":{"type":"array","items":{"type":"number"}},
+   "color":{"type":"string"},"modifier":{"type":"string"},"settings":{"type":"object"},"amount":{"type":"number"},
+   "segments":{"type":"integer"},"rings":{"type":"integer"},"smooth":{"type":"boolean"},"metallic":{"type":"number"},"roughness":{"type":"number"},"opacity":{"type":"number"},
+   "preset":{"type":"string"},"paint":{"type":"array"},"shapes":{"type":"array"},"blend":{"type":"number"},"detail":{"type":"integer"},"count":{"type":"integer"},
+   "on":{"type":"string"},"closed":{"type":"boolean"},"curved":{"type":"boolean"},"wheels":{"type":"array","items":{"type":"string"}},"opens":{"type":"array"}
+  }
+ });
+ let build=json!({"type":"object","required":["steps"],"additionalProperties":false,"properties":{"steps":{"type":"array","minItems":1,"maxItems":200,"items":step}}});
+ let sculpt_shape=json!({"type":"object","required":["form","how"],"additionalProperties":false,"properties":{
+  "form":{"type":"string","enum":["Ball","Limb","Box","Cylinder","Ring"]},"how":{"type":"string","enum":["Add","Cut","Keep","Paint"]},
+  "at":{"type":"array"},"to":{"type":"array"},"size":{"type":"array"},"radius":{"type":"number"},"end_radius":{"type":"number"},
+  "color":{"type":"string"},"blend":{"type":"number"},"round":{"type":"number"},"mirror":{"type":"boolean"}
+ }});
+ let sculpt=json!({"type":"object","required":["shapes"],"additionalProperties":false,"properties":{
+  "name":{"type":"string"},"shapes":{"type":"array","minItems":1,"maxItems":200,"items":sculpt_shape},
+  "blend":{"type":"number"},"detail":{"type":"integer"},"bumps":{"type":"number"},"fur":{"type":"number"}
+ }});
+ let brush=json!({"type":"object","required":["brush","points","radius","strength"],"additionalProperties":false,"properties":{
+  "object":{"type":"string"},"brush":{"type":"string","enum":["Draw","Sharp","Clay","ClayThumb","Layer","Inflate","Blob","Crease","Smooth","Polish","Elastic","SlideRelax","Flatten","Scrape","Pinch","Grab","Nudge","Mask"]},
+  "points":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}},
+  "radius":{"type":"number"},"strength":{"type":"number"},"invert":{"type":"boolean"},"symmetry":{"type":"boolean"}
+ }});
  vec![
- json!({"type":"function","function":{"name":"get_scene","description":"Inspect the current scene. Call before editing.","parameters":no}}),
- json!({"type":"function","function":{"name":"build","description":"Create/edit geometry using native RuVoai modeling operations. Use connected mesh/loft/outline/pipe geometry where appropriate, not primitive piles. Steps use native operation fields.","parameters":{"type":"object","required":["steps"],"properties":{"steps":{"type":"array","minItems":1,"maxItems":200,"items":{"type":"object","required":["op"],"properties":{"op":{"type":"string","enum":["mesh","outline","lathe","pipe","add","edit","faces","modifier","boolean","duplicate","delete","sculpt","loft","sweep","along","scatter","texture","uv","effect","rig","act","attach","animate","keyframe","motion","follow","car","drive","light","lighting"]},"name":{"type":"string"},"object":{"type":"string"},"shape":{"type":"string"},"vertices":{"type":"array"},"faces":{"type":"array"},"points":{"type":"array"},"sections":{"type":"array"},"position":{"type":"array","items":{"type":"number"}},"rotation":{"type":"array","items":{"type":"number"}},"size":{"type":"array","items":{"type":"number"}},"color":{"type":"string"},"modifier":{"type":"string"},"settings":{"type":"object"},"amount":{"type":"number"},"segments":{"type":"integer"},"rings":{"type":"integer"},"smooth":{"type":"boolean"},"metallic":{"type":"number"},"roughness":{"type":"number"},"opacity":{"type":"number"},"preset":{"type":"string"},"paint":{"type":"array"},"shapes":{"type":"array"},"blend":{"type":"number"},"detail":{"type":"integer"},"count":{"type":"integer"},"on":{"type":"string"},"closed":{"type":"boolean"},"curved":{"type":"boolean"},"wheels":{"type":"array","items":{"type":"string"}},"opens":{"type":"array"}},"additionalProperties":false}}},"additionalProperties":false}}),
- json!({"type":"function","function":{"name":"sculpt","description":"Create or edit an organic mesh with the native sculpt engine.","parameters":{"type":"object","required":["shapes"],"properties":{"name":{"type":"string"},"shapes":{"type":"array","minItems":1,"maxItems":200,"items":{"type":"object","properties":{"form":{"type":"string","enum":["Ball","Limb","Box","Cylinder","Ring"]},"how":{"type":"string","enum":["Add","Cut","Keep","Paint"]},"at":{"type":"array"},"to":{"type":"array"},"size":{"type":"array"},"radius":{"type":"number"},"end_radius":{"type":"number"},"color":{"type":"string"},"blend":{"type":"number"},"round":{"type":"number"},"mirror":{"type":"boolean"}},"required":["form","how"],"additionalProperties":false}},"blend":{"type":"number"},"detail":{"type":"integer"},"bumps":{"type":"number"},"fur":{"type":"number"}},"additionalProperties":false}}}),
- json!({"type":"function","function":{"name":"sculpt_brush","description":"Apply a continuous native sculpt brush stroke to a mesh.","parameters":{"type":"object","required":["brush","points","radius","strength"],"properties":{"object":{"type":"string"},"brush":{"type":"string","enum":["Draw","Sharp","Clay","ClayThumb","Layer","Inflate","Blob","Crease","Smooth","Polish","Elastic","SlideRelax","Flatten","Scrape","Pinch","Grab","Nudge","Mask"]},"points":{"type":"array","minItems":1,"maxItems":64,"items":{"type":"array","items":{"type":"number"},"minItems":3,"maxItems":3}},"radius":{"type":"number"},"strength":{"type":"number"},"invert":{"type":"boolean"},"symmetry":{"type":"boolean"}},"additionalProperties":false}}}),
- json!({"type":"function","function":{"name":"inspect_mesh","description":"Read-only topology diagnostics for a named mesh.","parameters":{"type":"object","required":["object"],"properties":{"object":{"type":"string"}},"additionalProperties":false}}}),
- json!({"type":"function","function":{"name":"check_model","description":"Check the model for geometry and construction issues.","parameters":{"type":"object","properties":{"object":{"type":"string"}},"additionalProperties":false}}}),
- json!({"type":"function","function":{"name":"look_around","description":"Capture views of the model for visual inspection.","parameters":{"type":"object","required":["views"],"properties":{"views":{"type":"array","items":{"type":"string","enum":["front","back","right","left","front right","front left","back right","back left","corner","top","low"]}},"object":{"type":"string"}},"additionalProperties":false}}}),
- json!({"type":"function","function":{"name":"undo","description":"Undo the last change made by you in this run.","parameters":no}}),
+  tool("get_scene","Inspect the current scene and objects before editing.",no),
+  tool("build","Create or edit geometry with native RuVoai operations. Prefer connected mesh, loft, outline and pipe geometry over primitive piles.",build),
+  tool("sculpt","Create or alter organic geometry using layered native sculpt forms.",sculpt),
+  tool("sculpt_brush","Apply a continuous native sculpt stroke to a named mesh.",brush),
+  tool("inspect_mesh","Read-only topology diagnostics for a named mesh.",json!({"type":"object","required":["object"],"additionalProperties":false,"properties":{"object":{"type":"string"}}})),
+  tool("check_model","Check model construction and geometry quality.",json!({"type":"object","additionalProperties":false,"properties":{"object":{"type":"string"}}})),
+  tool("look_around","Capture model views for visual inspection.",json!({"type":"object","required":["views"],"additionalProperties":false,"properties":{"views":{"type":"array","items":{"type":"string","enum":["front","back","right","left","front right","front left","back right","back left","corner","top","low"]}},"object":{"type":"string"}}})),
+  tool("undo","Undo the last change made by you in this run.",no)
  ]
 }
 fn system_prompt()->&'static str{
