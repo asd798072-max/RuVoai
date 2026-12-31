@@ -1199,6 +1199,34 @@ mod dedicated_workflow_tests {
     use super::*;
 
     #[test]
+    fn pbr_material_and_lighting_controls_reach_the_renderer() {
+        let mut ed = Editor::new(Scene::default());
+        run(&mut ed, "build", &json!({
+            "steps": [{ "op": "add", "shape": "Cube", "name": "PBR Test" }],
+            "look": false
+        })).unwrap();
+        run(&mut ed, "build", &json!({
+            "steps": [{
+                "op": "edit", "object": "PBR Test", "color": "#AABBCC",
+                "metallic": 0.82, "roughness": 0.24, "glow": 1.5, "opacity": 0.9
+            }],
+            "look": false
+        })).unwrap();
+        let mat = &ed.scene.objects[0].mats[0];
+        assert!((mat.metallic - 0.82).abs() < 1e-6);
+        assert!((mat.roughness - 0.24).abs() < 1e-6);
+        assert!((mat.emission - 1.5).abs() < 1e-6);
+        assert!((mat.color[3] - 0.9).abs() < 1e-6);
+        run(&mut ed, "build", &json!({
+            "steps": [{ "op": "lighting", "time_of_day": 17.5, "sun": 1.4, "shadows": true }],
+            "look": false
+        })).unwrap();
+        assert_eq!(ed.scene.sky.time, Some(17.5));
+        assert_eq!(ed.scene.sky.sun, 1.4);
+        assert!(ed.scene.sky.shadows);
+    }
+
+    #[test]
     fn dedicated_texture_rig_and_animation_tools_reach_real_engines() {
         let mut ed = Editor::new(Scene::default());
         run(&mut ed, "build", &json!({
