@@ -100,12 +100,18 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                     if neighbors.is_empty() { return None; }
                     if st.boundary.get(*i).copied().unwrap_or(false) { return Some(m.pos[*i]); }
                     let mut sum = Vec3::ZERO;
-                    let mut count = 0usize;
+                    let mut total_weight = 0.0f32;
+                    let origin = m.pos[*i];
                     for index in neighbors {
-                        if let Some(p) = m.pos.get(*index as usize) { sum += *p; count += 1; }
+                        if let Some(p) = m.pos.get(*index as usize) {
+                            let edge = p.distance(origin).max(1e-5);
+                            let weight = 1.0 / edge;
+                            sum += *p * weight;
+                            total_weight += weight;
+                        }
                     }
-                    if count == 0 { return None; }
-                    let average = sum / count as f32;
+                    if total_weight <= 1e-8 { return None; }
+                    let average = sum / total_weight;
                     let n = st.nrm.get(*i).copied().unwrap_or(Vec3::Z).normalize_or(Vec3::Z);
                     let delta = average - m.pos[*i];
                     Some(m.pos[*i] + delta - n * delta.dot(n))
