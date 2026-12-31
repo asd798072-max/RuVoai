@@ -361,6 +361,23 @@ impl Panels {
             row(ui, name, |ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(value).monospace().color(TEXT))));
         }
         ui.horizontal_wrapped(|ui| {
+            if btn(ui, "Pack UV Islands").on_hover_text("Pack connected UV islands into the 0–1 texture tile without stretching them").clicked() {
+                let id = o.id;
+                match ed.atomic("Pack UV Islands", |ed| {
+                    let source = ed.scene.get(id).cloned().ok_or("The selected object no longer exists.")?;
+                    if source.soft() { return Err::<String, String>("Choose an editable mesh object.".to_owned()); }
+                    let mut packed = ed.scene.eval(&source);
+                    let report = crate::production::pack_uv_islands(&mut packed, 0.04)?;
+                    let target = ed.scene.get_mut(id).ok_or("The selected object no longer exists.")?;
+                    target.mesh = std::sync::Arc::new(packed);
+                    target.mods.clear();
+                    target.prim = None;
+                    Ok(format!("Packed {} UV islands across {} faces. Island shapes were preserved.", report.islands, report.faces))
+                }) {
+                    Ok(message) => ed.say(message),
+                    Err(error) => ed.err(error),
+                }
+            }
             if btn(ui, "Generate 3 LOD meshes").on_hover_text("Create three simplified, separate mesh objects without changing the source").clicked() {
                 let id = o.id;
                 match ed.atomic("Generate LOD Meshes", |ed| {
