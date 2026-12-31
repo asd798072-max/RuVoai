@@ -1,4 +1,4 @@
-#[recursion_limit = "256"]
+#![recursion_limit = "256"]
 #![allow(clippy::too_many_arguments, float_literal_f32_fallback)]
 mod ai; mod rtl; mod shas; mod keyframes; mod imo; mod health; mod blocks; mod scenes; mod visitors; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
 pub mod asset_pipeline; pub mod mesh_analysis; pub mod geometry_nodes; pub mod production; pub mod studio; pub mod cloth; mod ribbon; mod update; mod about; mod sfx; mod skin; mod drive; mod motor; mod rig; mod clips; mod tex; mod forge; mod craft; mod media; mod video; #[rustfmt::skip] mod aac_tables; mod sculpt; #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))] mod soft; mod sound; mod theme; mod timeline; mod vfx; mod viewport;
