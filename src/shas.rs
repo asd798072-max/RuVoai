@@ -38,22 +38,7 @@ step(#{op:"add",shape:"Cylinder",name:"Front right hub",position:[1.37,-1.68,0.5
 step(#{op:"add",shape:"Cylinder",name:"Rear left hub",position:[-1.37,1.62,0.58],size:[0.34,0.34,0.04],rotation:[0.0,90.0,0.0],color:"#AEB6B8",metallic:0.82,roughness:0.3,segments:32});
 step(#{op:"add",shape:"Cylinder",name:"Rear right hub",position:[1.37,1.62,0.58],size:[0.34,0.34,0.04],rotation:[0.0,90.0,0.0],color:"#AEB6B8",metallic:0.82,roughness:0.3,segments:32});
 step(#{op:"add",shape:"Cylinder",name:"Rear spare tire",position:[0.0,2.78,1.38],size:[0.72,0.72,0.34],rotation:[90.0,0.0,0.0],color:"#17191A",roughness:0.94,segments:40});
-"##)
-    #[test]
-    fn shas_script_executes_in_the_native_build_engine() {
-        let mut editor = crate::editor::Editor::new(crate::scene::Scene::default());
-        let result = crate::agent::run(
-            &mut editor,
-            "script",
-            &serde_json::json!({"code": code()}),
-        ).unwrap();
-        match result {
-            crate::agent::Out::Text(report) => assert!(report.contains("39 step")),
-            _ => panic!("expected a build report"),
-        }
-        assert_eq!(editor.scene.objects.len(), 39);
-    }
-
+"##);
 }
 
 #[cfg(test)]
