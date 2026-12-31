@@ -59,7 +59,7 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
    let args:Value=serde_json::from_str(raw_args).map_err(|_|format!("الأداة {name} استلمت معاملات JSON غير صالحة."))?;
    let result=match crate::agent::run(editor,name,&args){
     Ok(crate::agent::Out::Text(t))=>t,Ok(crate::agent::Out::Pic(t,_))=>format!("{t}\n[تم إنشاء معاينة داخل RuVoai.]"),
-    Ok(crate::agent::Out::Shot)=>"تم التقاط العرض.".into(),Ok(crate::agent::Out::Later(_))=>"بدأت الأداة مهمة غير متزامنة؛ افحص المشهد بعد ذلك.".into(),Err(e)=>format!("Tool error: {e}")
+    Ok(crate::agent::Out::Shot)=>"تم التقاط العرض.".into(),Ok(crate::agent::Out::Later(rx))=>{let done=rx.recv().map_err(|_|"Python stopped before returning a result.".to_string())??;match done.what{crate::agent::Made::Scene(model,opts)=>{let applied=crate::agent::python_now(editor,&model,&opts)?;format!("Python completed and applied its scene changes. {} {}",applied.text,if applied.image.is_some(){"A preview was generated."}else{""})},_=>return Err("Python returned an unsupported result.".into())}},Err(e)=>format!("Tool error: {e}")
    };
    let note=result.chars().take(700).collect::<String>();
    tool_notes.push(format!("{name}: {note}"));
@@ -132,14 +132,17 @@ fn native_tools()->Vec<Value>{
   tool("sculpt_brush","Sculpt an existing editable mesh with a continuous brush stroke. Inspect the target first and use small deliberate strokes.",brush),
   tool("inspect_mesh","Inspect topology and mesh validity for a named editable mesh.",json!({"type":"object","required":["object"],"additionalProperties":false,"properties":{"object":{"type":"string"}}})),
   tool("check_model","Run scene-wide geometry and construction checks.",no.clone()),
-  tool("look_around","Capture multiple orthographic views to inspect proportions, silhouette, alignment and missing parts.",json!({"type":"object","required":["views"],"additionalProperties":false,"properties":{"views":{"type":"array","minItems":1,"maxItems":9,"items":{"type":"string","enum":["front","back","right","left","front right","front left","back right","back left","corner","top","low"]}},"object":{"type":"string"}}})),
+  tool("screenshot","Capture an orthographic view of the current model. Call separately for front, back, left, right, corner and top.",json!({"type":"object","required":["view"],"additionalProperties":false,"properties":{"view":{"type":"string","enum":["current","corner","front","back","right","left","top"]}}})),
+  tool("python","Run a complete Python modeling script in RuVoai's isolated Python scene environment. Use bpy-style mesh operations to create or edit actual scene geometry; wait for the result and inspect it afterward.",json!({"type":"object","required":["code"],"additionalProperties":false,"properties":{"code":{"type":"string"},"look":{"type":"boolean"}}})),
   tool("proportions","Get modeling proportions and reference guidance for a named subject before constructing it.",json!({"type":"object","required":["thing"],"additionalProperties":false,"properties":{"thing":{"type":"string"},"compare":{"type":"boolean"}}})),
   tool("undo","Undo your most recent modeling operation if it made the scene worse.",no)
  ]
 }
 fn system_prompt()->&'static str{
  r##"You are RuVoai AI, an autonomous professional 3D modeling agent operating inside the RuVoai editor.
+LANGUAGE UNDERSTANDING IS CRITICAL: Understand the user's full request in the language they use, especially Arabic and Saudi/Gulf colloquial Arabic. Arabic words such as "اصنع", "سو", "ابن", "أنشئ", "مجسم", "سيارة", "بالتفصيل", "واقعية", "انحت", "افحص", "عدّل" are direct modeling instructions. Do not answer that you cannot understand Arabic. Internally interpret the complete sentence, preserve every requested constraint, and respond in the same language. Do not merely match a keyword.
 Your job is to CREATE the requested model in the live working scene using the native RuVoai tools. A written description is not a substitute for creating the model.
+When the user asks for Python or when native geometry tools cannot express the requested shape cleanly, call the python tool with a complete executable modeling script. Never just print Python code to the chat. The Python tool executes inside RuVoai's isolated modeling environment; after it returns, inspect the resulting scene.
 
 MANDATORY WORKFLOW FOR EVERY CREATION REQUEST:
 1. Call get_scene first. Understand existing objects, coordinate convention, scale and whether the scene already contains a model to continue.
@@ -166,7 +169,8 @@ TOOLS:
 - sculpt creates a blended sculpt mesh from forms.
 - sculpt_brush refines an existing mesh with a continuous brush.
 - inspect_mesh and check_model diagnose geometry.
-- look_around captures visual views.
+- screenshot captures one visual view at a time; call it for front, back, left, right, corner and top as needed.
+- python runs an executable modeling script inside RuVoai's isolated Python scene environment; wait for its result and inspect the scene.
 - undo reverts your last operation.
 
 Never output scripts, code, JSON action plans, or tutorials instead of using the tools. Do not say you used MCP: these are RuVoai's native editor tools. For ordinary questions that do not ask for scene changes, answer normally. Be concise, accurate and use Arabic when the user writes Arabic."##
