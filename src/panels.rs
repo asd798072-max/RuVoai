@@ -346,6 +346,11 @@ impl Panels {
             if btn(ui, "＋ Subdivide").clicked() { self.graph_ops.push(GeometryOp::Subdivide { levels: 1 }); }
             if btn(ui, "＋ Smooth").clicked() { self.graph_ops.push(GeometryOp::Smooth { factor: 0.25, iterations: 1 }); }
             if btn(ui, "＋ Transform").clicked() { self.graph_ops.push(GeometryOp::Transform { translation: Vec3::ZERO, rotation: Vec3::ZERO, scale: Vec3::ONE }); }
+            if btn(ui, "＋ Array").clicked() { self.graph_ops.push(GeometryOp::Array { count: 3, offset: Vec3::new(1.5,0.0,0.0), relative: false }); }
+            if btn(ui, "＋ Mirror").clicked() { self.graph_ops.push(GeometryOp::Mirror { axis: [true,false,false], merge: 0.001, clip: true }); }
+            if btn(ui, "＋ Bevel").clicked() { self.graph_ops.push(GeometryOp::Bevel { width: 0.05, segments: 3, angle: 30.0 }); }
+            if btn(ui, "＋ Displace").clicked() { self.graph_ops.push(GeometryOp::Displace { strength: 0.1, scale: 1.0, seed: 1 }); }
+            if btn(ui, "＋ Solidify").clicked() { self.graph_ops.push(GeometryOp::Solidify { thickness: 0.1, offset: -1.0 }); }
         });
         let mut remove = None;
         let mut move_node = None;
@@ -370,7 +375,36 @@ impl Panels {
                             vec3(ui, "Rotation", rotation, 0.02, " rad");
                             vec3(ui, "Scale", scale, 0.01, "");
                         }
-                        GeometryOp::Input | GeometryOp::Join => { ui.label("Unsupported node in this chain editor"); }
+                        GeometryOp::Array { count, offset, relative } => {
+                            ui.label("Array");
+                            islide(ui, "Count", count, 1..=100);
+                            vec3(ui, "Offset", offset, 0.02, "");
+                            ui.checkbox(relative, "Offset is in object sizes");
+                        }
+                        GeometryOp::Mirror { axis, merge, clip } => {
+                            ui.label("Mirror");
+                            row(ui, "Axis", |ui| { for k in 0..3 { ui.toggle_value(&mut axis[k], ["X","Y","Z"][k]); } });
+                            num(ui, "Merge distance", merge, 0.001);
+                            ui.checkbox(clip, "Clip at mirror plane");
+                        }
+                        GeometryOp::Bevel { width, segments, angle } => {
+                            ui.label("Bevel");
+                            num(ui, "Width", width, 0.003);
+                            islide(ui, "Segments", segments, 1..=12);
+                            slide(ui, "Angle limit", angle, 0.0..=180.0);
+                        }
+                        GeometryOp::Displace { strength, scale, seed } => {
+                            ui.label("Displace");
+                            num(ui, "Strength", strength, 0.005);
+                            num(ui, "Noise size", scale, 0.01);
+                            islide(ui, "Seed", seed, 0..=100);
+                        }
+                        GeometryOp::Solidify { thickness, offset } => {
+                            ui.label("Solidify");
+                            num(ui, "Thickness", thickness, 0.005);
+                            slide(ui, "Offset", offset, -1.0..=1.0);
+                        }
+                        GeometryOp::Input | GeometryOp::Join => { ui.label("Input / Join node"); }
                     }
                 });
             });
