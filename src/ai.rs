@@ -56,9 +56,7 @@ pub fn chat(key: &str, history: &[(String,String)], image: Option<&Path>) -> Res
             let body = response.into_string().unwrap_or_default();
             let value: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
             let detail = value.pointer("/error/message").and_then(Value::as_str).unwrap_or(body.trim());
-            return if is_shas { Ok(shas_reply()) } else {
-                Err(format!("رفض OpenRouter الطلب (HTTP {status}): {}", detail.chars().take(400).collect::<String>()))
-            };
+            return Err(format!("رفض OpenRouter الطلب (HTTP {status}): {}", detail.chars().take(400).collect::<String>()));
         }
         Err(ureq::Error::Transport(error)) => {
             return Err(format!("تعذر الاتصال بـ OpenRouter: {error}"));
