@@ -403,7 +403,9 @@ pub fn worker(folder:String)->bool{
             let _=std::fs::write(&marker,format!("{file} line {}",loc.line()));
         }
     }));
-    let result=std::thread::Builder::new().name("python".into()).stack_size(96<<20)
+    let result=// Keep the isolated Android interpreter's stack bounded. 96 MiB per worker
+    // needlessly increases memory pressure during RustPython VM construction.
+    std::thread::Builder::new().name("python".into()).stack_size(16<<20)
         .spawn(move|| exchange(&dir))
         .ok().and_then(|h|h.join().ok()).is_some_and(|r|r.is_ok());
     std::panic::set_hook(previous);
