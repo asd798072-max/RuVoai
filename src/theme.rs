@@ -28,6 +28,17 @@ pub fn install(ctx: &Context) {
     let mut f = FontDefinitions::default();
     // Oxanium sits high in its line; bring it level with the icons.
     let drop = FontTweak { y_offset_factor: if cfg!(minecraft) { 0.0 } else { 0.075 }, ..Default::default() };
+    // Android system Noto Arabic fonts prevent missing-glyph boxes in Arabic prompts and replies.
+    #[cfg(target_os = "android")]
+    {
+        for path in ["/system/fonts/NotoSansArabicUI-Regular.ttf", "/system/fonts/NotoNaskhArabicUI-Regular.ttf", "/system/fonts/NotoNaskhArabic-Regular.ttf"] {
+            if let Ok(bytes) = std::fs::read(path) {
+                f.font_data.insert("arabic".into(), FontData::from_owned(bytes).into());
+                f.families.get_mut(&FontFamily::Proportional).unwrap().insert(0, "arabic".into());
+                break;
+            }
+        }
+    }
     f.font_data.insert("ui".into(), FontData::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/ui.ttf"))).tweak(drop).into());
     f.font_data.insert("uib".into(), FontData::from_static(include_bytes!(concat!(env!("OUT_DIR"), "/uib.ttf"))).tweak(drop).into());
     egui_phosphor::add_to_fonts(&mut f, egui_phosphor::Variant::Regular);
