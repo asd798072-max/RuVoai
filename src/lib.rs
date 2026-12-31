@@ -1,5 +1,5 @@
 #![allow(clippy::too_many_arguments, float_literal_f32_fallback)]
-mod keyframes; mod imo; mod health; mod blocks; mod scenes; mod visitors; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
+mod ai; mod keyframes; mod imo; mod health; mod blocks; mod scenes; mod visitors; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
 pub mod asset_pipeline; pub mod mesh_analysis; pub mod geometry_nodes; pub mod production; pub mod studio; pub mod cloth; mod ribbon; mod update; mod about; mod sfx; mod skin; mod drive; mod motor; mod rig; mod clips; mod tex; mod forge; mod craft; mod media; mod video; #[rustfmt::skip] mod aac_tables; mod sculpt; #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))] mod soft; mod sound; mod theme; mod timeline; mod vfx; mod viewport;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile;
@@ -160,6 +160,14 @@ struct App {
     away: Away,
     /// The last AI turned away. It isn't asked about again for a moment.
     refused: (String, f64),
+    /// AI assistant is opened only by the in-studio button.
+    ai_open: bool,
+    ai_key: String,
+    ai_prompt: String,
+    ai_answer: String,
+    ai_image: Option<PathBuf>,
+    ai_busy: bool,
+    ai_rx: Option<Receiver<Result<String,String>>>,
 }
 
 /// Phones get a layout made for thumbs, upright or on their side. Tablets and computers are bigger than this either way.
@@ -185,6 +193,70 @@ fn starter(s: Start) -> Scene {
         Start::R6 | Start::R15 => imo::rig(&mut sc,s==Start::R15),
     }
     sc
+    fn ai_button(&mut self, ctx: &Context, r: Rect) {
+        Area::new(Id::new("ruvoai-ai-button")).order(Order::Foreground).fixed_pos(r.right_top() + vec2(-14.0, 12.0)).pivot(Align2::RIGHT_TOP).show(ctx, |ui| {
+            if ui.add_sized([116.0, 36.0], Button::new(RichText::new(format!("{}  AI Assistant", ph::SPARKLE)).strong()).fill(HOT)).clicked() {
+                self.ai_open = true;
+            }
+        });
+    }
+
+    fn ai_window(&mut self, ctx: &Context) {
+        if let Some(rx) = self.ai_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(answer)) => { self.ai_answer = answer; self.ai_busy = false; }
+                Ok(Err(error)) => { self.ai_answer = format!("Error: {error}"); self.ai_busy = false; }
+                Err(TryRecvError::Empty) => self.ai_rx = Some(rx),
+                Err(TryRecvError::Disconnected) => { self.ai_answer = "The AI request stopped unexpectedly.".into(); self.ai_busy = false; }
+            }
+        }
+        if !self.ai_open { return; }
+        let mut open = self.ai_open;
+        let mut send = false;
+        let mut choose_image = false;
+        Window::new(RichText::new("RuVoai AI Assistant").font(bold(16.0)))
+            .collapsible(false).resizable(true).default_size(vec2(420.0, 470.0))
+            .min_size(vec2(300.0, 300.0)).open(&mut open).show(ctx, |ui| {
+                ui.label(RichText::new("OpenRouter · Nemotron 3.5 Super VL · Free endpoint").color(DIM).small());
+                ui.add_space(5.0);
+                ui.label("API KEY (kept in memory; not saved to settings or GitHub)");
+                ui.add(TextEdit::singleline(&mut self.ai_key).password(true).hint_text("Paste your sk-or-... key").desired_width(f32::INFINITY));
+                ui.separator();
+                ui.label("Message");
+                ui.add(TextEdit::multiline(&mut self.ai_prompt).desired_rows(3).hint_text("Ask about a model, mesh, sculpting, materials, or an image…").desired_width(f32::INFINITY));
+                ui.horizontal(|ui| {
+                    if ui.button(format!("{} Attach image", ph::IMAGE)).clicked() { choose_image = true; }
+                    if let Some(path) = &self.ai_image {
+                        ui.label(path.file_name().unwrap_or_default().to_string_lossy());
+                        if ui.small_button("Remove").clicked() { self.ai_image = None; }
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!self.ai_busy && !self.ai_key.trim().is_empty() && (!self.ai_prompt.trim().is_empty() || self.ai_image.is_some()), Button::new(format!("{} Send", ph::PAPER_PLANE_RIGHT)).fill(HOT)).clicked() { send = true; }
+                    if self.ai_busy { ui.spinner(); ui.label("Thinking…"); }
+                    if ui.small_button("Clear answer").clicked() { self.ai_answer.clear(); }
+                });
+                ui.separator();
+                ScrollArea::vertical().auto_shrink([false,false]).max_height(210.0).show(ui, |ui| {
+                    if self.ai_answer.is_empty() { ui.label(RichText::new("Your AI response will appear here.").color(DIM)); }
+                    else { ui.add(Label::new(&self.ai_answer).wrap()); }
+                });
+                ui.label(RichText::new("Image analysis and chat only in this first build; scene editing through AI tools comes next.").color(DIM).small());
+            });
+        self.ai_open = open;
+        if choose_image { files::pick(Pick::Image); }
+        if send {
+            let key = self.ai_key.clone();
+            let prompt = self.ai_prompt.clone();
+            let image = self.ai_image.clone();
+            let (tx, rx) = channel();
+            self.ai_busy = true;
+            self.ai_answer = "Sending request…".into();
+            self.ai_rx = Some(rx);
+            std::thread::spawn(move || { let result = ai::chat(&key, &prompt, image.as_deref()); let _ = tx.send(result); });
+        }
+    }
+
 }
 
 impl App {
@@ -196,7 +268,7 @@ impl App {
     fn new(ctx: &Context, files: Vec<PathBuf>, skip: bool) -> Self {
         let logo = Self::look(ctx);
         let set = Settings::load();
-        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0) };
+        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), ai_open: false, ai_key: String::new(), ai_prompt: String::new(), ai_answer: String::new(), ai_image: None, ai_busy: false, ai_rx: None };
         a.send_songs();
         a
     }
@@ -552,6 +624,7 @@ impl App {
                 return;
             }
             self.chrome(ctx, r, now);
+            self.ai_button(ctx, r);
             if self.sheet.is_none() || !phone { self.panels.last_op(ctx, &mut self.ed, r); }
         });
         if let Some(p) = self.add_at {
@@ -1296,6 +1369,7 @@ impl App {
         self.jobs.retain(|(n, r)| match r.try_recv() { Ok(x) => { done.push((n.clone(), x)); false } Err(TryRecvError::Empty) => true, Err(_) => false });
         for (n, r) in done { match r { Ok(o) => { let c = o.len(); self.ed.insert(o, &format!("Import {n}"), None); self.ed.say(format!("Imported {c} object{}", if c == 1 { "" } else { "s" })); } Err(e) => self.ed.err(format!("Couldn't import {n}. {e}")) } }
         while let Some(p) = files::take(Pick::Song) { self.add_song(&p); }
+        while let Some(p) = files::take(Pick::Image) { self.ai_image = Some(p); self.ai_open = true; }
         let full = CentralPanel::default().frame(egui::Frame::new().fill(BG));
         match self.stage {
             Stage::Loading => {
@@ -1333,6 +1407,7 @@ impl App {
             let state = self.link.as_ref().map(|l| l.state());
             self.health.update(self.set.link_on, state, false, now);
             self.link_window(ctx);
+            if self.stage == Stage::Editor { self.ai_window(ctx); }
             self.health.banner(ctx,now);
         }
         if self.stage != Stage::Loading { self.knock(ctx, now); }
