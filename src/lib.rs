@@ -1373,7 +1373,7 @@ impl App {
     }
     fn ai_button(&mut self, ctx: &Context, r: Rect) {
         Area::new(Id::new("ruvoai-ai-button")).order(Order::Foreground).fixed_pos(r.right_top() + vec2(-14.0, 12.0)).pivot(Align2::RIGHT_TOP).show(ctx, |ui| {
-            if ui.add_sized([116.0, 36.0], Button::new(RichText::new(format!("{}  AI Assistant", ph::SPARKLE)).strong()).fill(HOT)).clicked() {
+            if ui.add_sized([116.0, 36.0], Button::new(RichText::new("✦  AI Assistant".to_owned()).strong()).fill(HOT)).clicked() {
                 self.ai_open = true;
             }
         });
@@ -1403,14 +1403,14 @@ impl App {
                 ui.label("Message");
                 ui.add(TextEdit::multiline(&mut self.ai_prompt).desired_rows(3).hint_text("Ask about a model, mesh, sculpting, materials, or an image…").desired_width(f32::INFINITY));
                 ui.horizontal(|ui| {
-                    if ui.button(format!("{} Attach image", ph::IMAGE)).clicked() { choose_image = true; }
+                    if ui.button("Attach image".to_owned()).clicked() { choose_image = true; }
                     if let Some(path) = &self.ai_image {
-                        ui.label(path.file_name().unwrap_or_default().to_string_lossy());
+                        ui.label(path.file_name().and_then(|n| n.to_str()).unwrap_or("image"));
                         if ui.small_button("Remove").clicked() { self.ai_image = None; }
                     }
                 });
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.ai_busy && !self.ai_key.trim().is_empty() && (!self.ai_prompt.trim().is_empty() || self.ai_image.is_some()), Button::new(format!("{} Send", ph::PAPER_PLANE_RIGHT)).fill(HOT)).clicked() { send = true; }
+                    if ui.add_enabled(!self.ai_busy && !self.ai_key.trim().is_empty() && (!self.ai_prompt.trim().is_empty() || self.ai_image.is_some()), Button::new("Send".to_owned()).fill(HOT)).clicked() { send = true; }
                     if self.ai_busy { ui.spinner(); ui.label("Thinking…"); }
                     if ui.small_button("Clear answer").clicked() { self.ai_answer.clear(); }
                 });
