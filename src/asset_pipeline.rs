@@ -195,9 +195,14 @@ mod tests {
         source.pos.push(glam::Vec3::splat(f32::NAN));
         source.pos.push(glam::Vec3::splat(99.0));
         source.faces.push(Face::new(&[0, 999, 1]));
-        let before = source.clone();
+        let before_positions = source.pos.len();
+        let before_faces = source.faces.len();
+        let before_nan = source.pos[8].x.is_nan();
         let (fixed, report) = repair(&source);
-        assert_eq!(source, before);
+        // Vec3 contains NaN, so structural PartialEq is false even when the source is unchanged.
+        assert_eq!(source.pos.len(), before_positions);
+        assert_eq!(source.faces.len(), before_faces);
+        assert_eq!(source.pos[8].x.is_nan(), before_nan);
         assert_eq!(report.removed_faces, 1);
         assert!(fixed.pos.iter().all(|p| p.is_finite()));
         assert_eq!(fixed.pos.len(), 8);
