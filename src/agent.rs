@@ -31,7 +31,7 @@ struct Step {
     on: Option<String>, count: Option<usize>, sizes: Option<[f32; 2]>, spacing: Option<f32>, upright: Option<bool>, steep: Option<f32>,
     fur: Option<f32>, scales: Option<f32>, comb: Option<Vec3>, soft: Option<f32>,
     paint: Vec<crate::tex::Layer>, base: Option<String>, repeat: Option<f32>,
-    bones: Vec<crate::rig::BoneIn>, act: Option<String>, distance: Option<f32>, direction: Option<Vec3>,
+    bones: Vec<crate::rig::BoneIn>, bone: Option<String>, act: Option<String>, distance: Option<f32>, direction: Option<Vec3>,
     motion: Option<String>, axis: Option<Vec3>, times: Option<u32>, offset: Option<f32>, start: Option<f32>, end: Option<f32>, face: Option<bool>, coast: Option<bool>,
     wheels: Vec<String>, opens: Vec<OpenIn>,
 }
@@ -849,6 +849,28 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
             joint(ed.scene.get_mut(id).unwrap(), s.joint)?;
             Ok(Some(id))
         }
+        "keyframe" => {
+            use crate::anim::*;
+            if s.keys.len() != 1 { return Err("keyframe needs exactly one key in keys".into()); }
+            let id = find(ed, &s.object)?;
+            joint(ed.scene.get_mut(id).unwrap(), s.joint)?;
+            let k = &s.keys[0];
+            if !(0.0..=120.0).contains(&k.time) { return Err("key time must be from 0 to 120 seconds".into()); }
+            let turn = sane(k.turn.unwrap_or_default(), "turn")?;
+            let radians = turn / (180.0 / std::f32::consts::PI);
+            let q = glam::Quat::from_euler(glam::EulerRot::ZYX, radians.z, radians.y, radians.x);
+            let scale = sane(k.scale.unwrap_or(Vec3::ONE), "scale")?;
+            if scale.min_element() < 0.0 { return Err("scale can't be negative".into()); }
+            let rest = ed.scene.get(id).unwrap().quat();
+            let frame = (k.time * FPS).round() as u32;
+            let value = Key { f: frame, pos: rest.inverse() * sane(k.shift.unwrap_or_default(), "move")?, rot: (rest.inverse() * q * rest).normalize(), scale: scale.max(Vec3::splat(1e-3)), ease: k.ease.unwrap_or_default(), dir: k.way.unwrap_or_default() };
+            let object = ed.scene.get_mut(id).unwrap();
+            if let Some(existing) = object.keys.iter_mut().find(|x| x.f == frame) { *existing = value; }
+            else { object.keys.push(value); }
+            object.keys.sort_by_key(|x| x.f);
+            ed.scene.clip.length = ed.scene.clip.length.max(frame);
+            Ok(Some(id))
+        }
         "animate" => {
             use crate::anim::*;
             if let Some(n) = s.length { ed.scene.clip.length = (Some(n).filter(|n| (0.1..=120.0).contains(n)).ok_or("length must be from 0.1 to 120 seconds")? * FPS).round() as u32; }
@@ -972,6 +994,17 @@ fn step(ed: &mut Editor, s: Step) -> R<Option<u64>> {
             let l = craft::motion(&craft::Motion { kind: s.motion.as_deref().ok_or("say which motion")?, axis: s.axis.unwrap_or(Vec3::Z), amount: s.amount.filter(|a| a.is_finite()), times: s.times.unwrap_or(1), offset: s.offset.filter(|o| o.is_finite()).unwrap_or(0.0), from: a, to: b }, o.quat())?;
             ed.scene.clip.length = ed.scene.clip.length.max(l.last().map_or(0, |k| k.f));
             ed.scene.get_mut(id).unwrap().keys = l;
+            Ok(Some(id))
+        }
+        "weight_paint" => {
+            let id = find(ed, &s.object)?;
+            let bone = s.bone.as_deref().ok_or("give the bone name to paint")?;
+            let center = s.position.ok_or("give the brush center in the mesh's local coordinates")?;
+            let radius = s.radius.ok_or("give the brush radius")?;
+            let amount = s.amount.unwrap_or(0.5);
+            let mode = s.action.as_deref().unwrap_or("Add");
+            let changed = crate::rig::paint_weights(&mut ed.scene, id, bone, center, radius, amount, mode)?;
+            ed.told.push(format!("Weight-painted {changed} vertices on {bone} ({mode}). Weights remain normalized with up to four influences per vertex."));
             Ok(Some(id))
         }
         "rig" => { let id = find(ed, &s.object)?; if s.bones.is_empty() { let to = find(ed, &s.to).map_err(|_| "give bones, or to with a model whose bones this should share")?; crate::rig::share(&mut ed.scene, id, to)?; return Ok(Some(id)); } crate::rig::rig(&mut ed.scene, id, &s.bones)?; Ok(Some(id)) }
