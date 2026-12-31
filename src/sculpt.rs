@@ -4,9 +4,9 @@ use glam::Vec3;
 use smallvec::SmallVec;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Brush { Draw, Sharp, Clay, Layer, Inflate, Crease, Smooth, Elastic, Flatten, Scrape, Pinch, Grab, Mask }
+pub enum Brush { Draw, Sharp, Clay, Layer, Inflate, Crease, Smooth, Polish, Elastic, Flatten, Scrape, Pinch, Grab, Mask }
 impl Brush {
-    pub const ALL: [Brush; 13] = [Brush::Draw, Brush::Sharp, Brush::Clay, Brush::Layer, Brush::Inflate, Brush::Crease, Brush::Smooth, Brush::Elastic, Brush::Flatten, Brush::Scrape, Brush::Pinch, Brush::Grab, Brush::Mask];
+    pub const ALL: [Brush; 14] = [Brush::Draw, Brush::Sharp, Brush::Clay, Brush::Layer, Brush::Inflate, Brush::Crease, Brush::Smooth, Brush::Polish, Brush::Elastic, Brush::Flatten, Brush::Scrape, Brush::Pinch, Brush::Grab, Brush::Mask];
 }
 pub struct Stroke {
     pub nb: Vec<SmallVec<[u32; 6]>>,
@@ -93,7 +93,7 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
         let plane = st.hit.iter().map(|(i, w)| m.pos[*i] * *w).fold(Vec3::ZERO, |a, p| a + p) / total;
 
         st.old.clear();
-        if matches!(b, Brush::Smooth | Brush::Elastic) {
+        if matches!(b, Brush::Smooth | Brush::Polish | Brush::Elastic) {
             for (i, _) in &st.hit {
                 let target = (|| {
                     let neighbors = st.nb.get(*i)?;
@@ -138,7 +138,9 @@ pub fn dab(m: &mut Mesh, st: &mut Stroke, mask: &mut Vec<f32>, b: Brush, c: Vec3
                     let t = center - *p;
                     *p += (t - normal * t.dot(normal)) * w * 0.25 - normal * k1;
                 }
-                Brush::Smooth => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 1.5).min(1.0)); },
+                Brush::Smooth => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 1.8).min(1.0)); },
+                // Polish removes small surface noise while retaining the broad form more gently than Smooth.
+                Brush::Polish => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 0.72).min(0.72)); },
                 // Elastic relaxes vertex spacing more gently and keeps the original surface normal.
                 Brush::Elastic => if let Some(Some(target)) = st.old.get(k) { *p = p.lerp(*target, (w * 0.45).min(0.45)); },
                 Brush::Flatten => *p -= normal * (*p - plane).dot(normal) * w * 0.6,
@@ -181,7 +183,7 @@ mod tests {
 
     #[test]
     fn every_sculpt_brush_keeps_mesh_finite() {
-        assert_eq!(Brush::ALL.len(), 13);
+        assert_eq!(Brush::ALL.len(), 14);
         for brush in Brush::ALL {
             let mut mesh = plane();
             let mut mask = vec![0.0; mesh.pos.len()];
