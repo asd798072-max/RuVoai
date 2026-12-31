@@ -1523,6 +1523,8 @@ impl App {
         if send {
             let prompt = std::mem::take(&mut self.ai_prompt);
             let key = self.ai_key.clone();
+            self.set.ai_key = key.clone();
+            self.set.save();
             let image = self.ai_image.clone();
             self.ai_messages.push(("user".into(), prompt.clone()));
             let history: Vec<(String,String)> = self.ai_messages.iter().map(|(r,t)|(r.clone(),t.clone())).collect();
