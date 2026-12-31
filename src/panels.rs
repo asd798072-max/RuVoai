@@ -609,7 +609,8 @@ impl Panels {
                     if inputs.is_empty() { inputs.push(0); }
                     nodes.push(GeometryNode { id: i as u32 + 1, inputs, op });
                 }
-                let graph = GeometryGraph { nodes, output: self.graph_ops.len() as u32 };
+                let output = self.graph_output.filter(|i| *i < self.graph_ops.len()).map(|i| i as u32 + 1).unwrap_or(self.graph_ops.len() as u32);
+                let graph = GeometryGraph { nodes, output };
                 match graph.validate() {
                     Err(error) => ed.err(error),
                     Ok(()) => match ed.atomic("Save Geometry Graph", |ed| {
