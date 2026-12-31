@@ -1481,6 +1481,14 @@ impl App {
                     }
                     for (role, message) in &self.ai_messages {
                         let user = role == "user";
+                        let is_error = !user && [
+                            "تعذر إكمال الطلب", "توقف طلب الذكاء الاصطناعي", "توقف طلب الذكاء",
+                            "تعذر تشغيل عامل الذكاء الاصطناعي", "تعذر الاتصال بـ OpenRouter",
+                            "فشل الإنشاء", "توقفت عملية الإنشاء", "تغيّر المشروع أثناء",
+                            "لم ينتج الإنشاء", "وصل النموذج إلى الحد الأقصى", "Tool error:",
+                            "OpenRouter rejected", "Python stopped", "Model processing stopped",
+                            "لم يرجع النموذج نصاً"
+                        ].iter().any(|marker| message.contains(marker));
                         egui::Frame::group(ui.style())
                             .fill(if user { Color32::from_rgb(12, 47, 69) } else { RAISED })
                             .stroke(Stroke::new(1.0, if user { PICK } else { LINE }))
@@ -1489,6 +1497,9 @@ impl App {
                             .show(ui, |ui| {
                                 ui.label(RichText::new(if user { "أنت" } else { "RuVoai AI" }).strong().color(if user { HOT } else { GREEN }));
                                 ui.add(Label::new(rtl::shape_for_display(message)).wrap());
+                                if is_error && ui.small_button("نسخ الخطأ").clicked() {
+                                    ctx.copy_text(message.clone());
+                                }
                             });
                         ui.add_space(5.0);
                     }
@@ -1527,11 +1538,19 @@ impl App {
             self.ai_build_revision = self.ed.revision;
             let voxel = self.set.voxel;
             let (tx, rx) = channel();
-            self.ai_busy = true; self.ai_rx = Some(rx);
-            std::thread::Builder::new().name("ruvoai-ai-agent".into()).stack_size(16 << 20).spawn(move || {
+            self.ai_busy = true;
+            let worker = std::thread::Builder::new().name("ruvoai-ai-agent".into()).stack_size(16 << 20).spawn(move || {
                 let result = ai::chat(&key, &history, image.as_deref(), &mut copy, voxel).map(|reply| (reply, copy));
                 let _ = tx.send(result);
-            }).ok();
+            });
+            match worker {
+                Ok(_) => self.ai_rx = Some(rx),
+                Err(error) => {
+                    self.ai_busy = false;
+                    self.ai_rx = None;
+                    self.ai_messages.push(("assistant".into(), format!("تعذر تشغيل عامل الذكاء الاصطناعي: {error}")));
+                }
+            }
         }
     }
 }
