@@ -11,7 +11,7 @@ fn is_shas_request(history: &[(String, String)]) -> bool {
 
 fn shas_reply() -> Reply {
     Reply {
-        text: "لم يستجب مزود الذكاء الاصطناعي؛ استخدمت مولّد RuVoai المحلي لإنشاء نموذج شاص قابل للتعديل.".into(),
+        text: "لم يستجب مزود الذكاء الاصطناعي؛ استخدمت المولّد المحلي لإنشاء نموذج شاص قابل للتعديل.".into(),
         build_code: Some(crate::shas::code()),
     }
 }
@@ -79,10 +79,21 @@ pub fn chat(key: &str, history: &[(String,String)], image: Option<&Path>) -> Res
     };
     let raw = response.into_string().map_err(|e| format!("تعذر قراءة استجابة النموذج: {e}"))?;
     let value: Value = serde_json::from_str(&raw).map_err(|e| format!("استجابة API غير صالحة: {e}"))?;
-    let content = value.pointer("/choices/0/message/content").and_then(Value::as_str)
-        .ok_or_else(|| value.pointer("/error/message").and_then(Value::as_str).unwrap_or("النموذج لم يرجع إجابة.").to_owned())?;
-    let cleaned = content.trim().trim_start_matches("```json").trim_start_matches("```").trim_end_matches("```").trim();
-    let parsed: Value = serde_json::from_str(cleaned).map_err(|_| "النموذج أرسل تنسيقاً غير مفهوم. أعد المحاولة.".to_string())?;
+    let content_value = value.pointer("/choices/0/message/content");
+    let content = content_value.and_then(Value::as_str).map(str::to_owned).or_else(|| {
+        content_value.and_then(Value::as_array).map(|parts| parts.iter()
+            .filter_map(|part| part.get("text").and_then(Value::as_str))
+            .collect::<Vec<_>>().join("\n"))
+    });
+    let Some(content) = content else {
+        let detail = value.pointer("/error/message").and_then(Value::as_str).unwrap_or("النموذج لم يرجع إجابة.");
+        return if is_shas { Ok(shas_reply()) } else { Err(detail.to_owned()) };
+    };
+    let cleaned = content.trim();
+    let parsed: Value = match serde_json::from_str(cleaned) {
+        Ok(value) => value,
+        Err(_) => return if is_shas { Ok(shas_reply()) } else { Err("النموذج أرسل تنسيقاً غير مفهوم. أعد المحاولة.".into()) },
+    };
     let text = parsed.get("message").and_then(Value::as_str).or_else(|| parsed.get("text").and_then(Value::as_str)).unwrap_or("").to_owned();
     let action = parsed.get("action").and_then(Value::as_str).unwrap_or("chat");
     if is_shas && action != "build" { return Ok(shas_reply()); }
