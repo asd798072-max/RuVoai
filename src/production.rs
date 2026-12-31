@@ -8,6 +8,9 @@ pub struct ProductionReport {
     pub signed_volume: f64,
     pub connected_components: usize,
     pub uv_coverage: f32,
+    pub uv_area: f64,
+    pub uv_degenerate_faces: usize,
+    pub uv_out_of_bounds: usize,
     pub shortest_edge: f32,
     pub average_edge: f32,
     pub longest_edge: f32,
@@ -20,6 +23,21 @@ pub fn analyze(mesh: &Mesh) -> ProductionReport {
         mesh.faces.iter().filter(|f| f.uv.len() == f.v.len() && f.uv.iter().all(|uv| uv.is_finite())).count() as f32 / mesh.faces.len() as f32
     };
     let mut report = ProductionReport { topology: topology.clone(), uv_coverage, ..Default::default() };
+    for face in &mesh.faces {
+        if face.uv.len() != face.v.len() || face.uv.len() < 3 || face.uv.iter().any(|uv| !uv.is_finite()) { continue; }
+        if face.uv.iter().any(|uv| uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
+            report.uv_out_of_bounds += 1;
+        }
+        let mut twice_area = 0.0f64;
+        for i in 0..face.uv.len() {
+            let a = face.uv[i];
+            let b = face.uv[(i + 1) % face.uv.len()];
+            twice_area += (a.x as f64) * (b.y as f64) - (b.x as f64) * (a.y as f64);
+        }
+        let area = twice_area.abs() * 0.5;
+        report.uv_area += area;
+        if area <= 1.0e-10 { report.uv_degenerate_faces += 1; }
+    }
     if !topology.is_valid() { return report; }
 
     let (labels, components) = mesh.islands();
@@ -84,6 +102,9 @@ mod tests {
         assert!((report.signed_volume.abs() - 8.0).abs() < 0.01);
         assert_eq!(report.connected_components, 1);
         assert_eq!(report.uv_coverage, 1.0);
+        assert_eq!(report.uv_degenerate_faces, 0);
+        assert_eq!(report.uv_out_of_bounds, 0);
+        assert!(report.uv_area > 0.0);
         assert!(report.shortest_edge > 0.0 && report.longest_edge >= report.shortest_edge);
     }
 
