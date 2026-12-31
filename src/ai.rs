@@ -29,7 +29,14 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
   let body=json!({"model":MODEL,"messages":messages,"tools":tools,"tool_choice":"auto","parallel_tool_calls":false,"max_tokens":5000,"temperature":0.15});
   let response=match ureq::post(ENDPOINT).set("Authorization",&format!("Bearer {}",key.trim())).set("Content-Type","application/json").set("HTTP-Referer","https://github.com/asd798072-max/RuVoai").set("X-Title","RuVoai").send_string(&body.to_string()){
    Ok(r)=>r,Err(ureq::Error::Status(status,r))=>{let b=r.into_string().unwrap_or_default();if matches!(status,429|502|503)&&transient_retries<2{transient_retries+=1;std::thread::sleep(std::time::Duration::from_millis(700*transient_retries as u64));continue;}let v:Value=serde_json::from_str(&b).unwrap_or(Value::Null);let d=v.pointer("/error/message").and_then(Value::as_str).unwrap_or(b.trim());return Err(format!("OpenRouter rejected the request (HTTP {status}): {}",d.chars().take(400).collect::<String>()));},
-   Err(ureq::Error::Transport(e))=>return Err(format!("تعذر الاتصال بـ OpenRouter: {e}"))
+   Err(ureq::Error::Transport(e))=>{
+    if transient_retries<2{
+     transient_retries+=1;
+     std::thread::sleep(std::time::Duration::from_millis(700*transient_retries as u64));
+     continue;
+    }
+    return Err(format!("تعذر الاتصال بـ OpenRouter بعد محاولات إعادة الاتصال: {e}"));
+   }
   };
   let raw=response.into_string().map_err(|e|format!("تعذر قراءة استجابة النموذج: {e}"))?;
   let v:Value=serde_json::from_str(&raw).map_err(|e|format!("استجابة API غير صالحة: {e}"))?;
