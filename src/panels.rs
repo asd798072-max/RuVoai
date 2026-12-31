@@ -451,6 +451,11 @@ impl Panels {
             if btn(ui, "＋ Bevel").clicked() { self.graph_ops.push(GeometryOp::Bevel { width: 0.05, segments: 3, angle: 30.0 }); }
             if btn(ui, "＋ Displace").clicked() { self.graph_ops.push(GeometryOp::Displace { strength: 0.1, scale: 1.0, seed: 1 }); }
             if btn(ui, "＋ Solidify").clicked() { self.graph_ops.push(GeometryOp::Solidify { thickness: 0.1, offset: -1.0 }); }
+            if btn(ui, "＋ Decimate").clicked() { self.graph_ops.push(GeometryOp::Decimate { ratio: 0.5 }); }
+            if btn(ui, "＋ Weld").clicked() { self.graph_ops.push(GeometryOp::Weld { distance: 0.001 }); }
+            if btn(ui, "＋ Cast").clicked() { self.graph_ops.push(GeometryOp::Cast { factor: 0.5 }); }
+            if btn(ui, "＋ Triangulate").clicked() { self.graph_ops.push(GeometryOp::Triangulate); }
+            if btn(ui, "＋ Wireframe").clicked() { self.graph_ops.push(GeometryOp::Wireframe { thickness: 0.025 }); }
             if btn(ui, "＋ Join").clicked() { self.graph_ops.push(GeometryOp::Join); }
         });
         if self.graph_ops.len() > graph_count_before {
@@ -510,6 +515,11 @@ impl Panels {
                         GeometryOp::Bevel { .. } => "Bevel",
                         GeometryOp::Displace { .. } => "Displace",
                         GeometryOp::Solidify { .. } => "Solidify",
+                        GeometryOp::Decimate { .. } => "Decimate",
+                        GeometryOp::Weld { .. } => "Weld",
+                        GeometryOp::Cast { .. } => "Cast",
+                        GeometryOp::Triangulate => "Triangulate",
+                        GeometryOp::Wireframe { .. } => "Wireframe",
                         GeometryOp::Join => "Join",
                         GeometryOp::Input => "Group Input",
                     };
@@ -624,6 +634,23 @@ impl Panels {
                             ui.label("Solidify");
                             num(ui, "Thickness", thickness, 0.005);
                             slide(ui, "Offset", offset, -1.0..=1.0);
+                        }
+                        GeometryOp::Decimate { ratio } => {
+                            ui.label("Decimate");
+                            slide(ui, "Keep ratio", ratio, 0.01..=1.0);
+                        }
+                        GeometryOp::Weld { distance } => {
+                            ui.label("Weld");
+                            num(ui, "Merge distance", distance, 0.001);
+                        }
+                        GeometryOp::Cast { factor } => {
+                            ui.label("Cast to sphere");
+                            slide(ui, "Factor", factor, 0.0..=1.0);
+                        }
+                        GeometryOp::Triangulate => { ui.label("Convert faces to triangles"); }
+                        GeometryOp::Wireframe { thickness } => {
+                            ui.label("Wireframe");
+                            num(ui, "Thickness", thickness, 0.005);
                         }
                         GeometryOp::Input | GeometryOp::Join => { ui.label("Input / Join node"); }
                     }
