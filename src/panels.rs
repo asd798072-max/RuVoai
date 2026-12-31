@@ -369,8 +369,8 @@ impl Panels {
                 let painter = ui.painter_at(canvas);
                 painter.rect_filled(canvas, 8.0, BG);
                 for i in 0..self.graph_ops.len().saturating_sub(1) {
-                    let a = canvas.min + self.graph_positions[i].to_vec2() + vec2(112.0, 28.0);
-                    let b = canvas.min + self.graph_positions[i + 1].to_vec2() + vec2(0.0, 28.0);
+                    let a = self.graph_positions[i].to_vec2() + vec2(112.0, 28.0);
+                    let b = self.graph_positions[i + 1].to_vec2() + vec2(0.0, 28.0);
                     let bend = (b.x - a.x).max(18.0) * 0.5;
                     let p1 = a + vec2(bend, 0.0);
                     let p2 = b - vec2(bend, 0.0);
@@ -379,7 +379,7 @@ impl Panels {
                         let t = step as f32 / 12.0;
                         let u = 1.0 - t;
                         let point = a * (u*u*u) + p1 * (3.0*u*u*t) + p2 * (3.0*u*t*t) + b * (t*t*t);
-                        painter.line_segment([previous, point], Stroke::new(2.0, Color32::from_rgb(80, 170, 220)));
+                        painter.line_segment([canvas.min + previous, canvas.min + point], Stroke::new(2.0, Color32::from_rgb(80, 170, 220)));
                         previous = point;
                     }
                 }
