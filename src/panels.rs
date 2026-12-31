@@ -7,7 +7,7 @@ use glam::Vec3;
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Tab { #[default] Object, Mods, Mat, Geometry, Sculpt, Scene, Fx }
 #[derive(Default)]
-pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, graph_object: Option<u64>, graph_ops: Vec<GeometryOp>, graph_positions: Vec<Pos2>, graph_links: Vec<(usize, usize)>, graph_link_from: Option<usize>, graph_output: Option<usize>, graph_notice: Option<String>, /** The explorer has its own panel. */ pub split: bool }
+pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, graph_object: Option<u64>, graph_ops: Vec<GeometryOp>, graph_positions: Vec<Pos2>, graph_links: Vec<(usize, usize)>, graph_link_from: Option<usize>, graph_output: Option<usize>, graph_notice: Option<String>, graph_preview: Option<String>, /** The explorer has its own panel. */ pub split: bool }
 
 fn label(ui: &mut Ui, s: &str) { ui.allocate_ui_with_layout(vec2(94.0, 26.0), Layout::left_to_right(Align::Center), |ui| { ui.set_min_size(vec2(94.0, 26.0)); ui.add(Label::new(RichText::new(s).color(DIM)).truncate()); }); }
 fn row<R>(ui: &mut Ui, s: &str, f: impl FnOnce(&mut Ui) -> R) -> R { ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), Layout::left_to_right(Align::Center), |ui| { label(ui, s); f(ui) }).inner }
@@ -330,6 +330,7 @@ impl Panels {
             self.graph_link_from = None;
             self.graph_output = None;
             self.graph_notice = None;
+            self.graph_preview = None;
         }
         head(ui, "Mesh Intelligence");
         let evaluated = ed.scene.eval(o);
@@ -345,6 +346,79 @@ impl Panels {
             row(ui, name, |ui| { ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(value.to_string()).monospace().color(if value == 0 { TEXT } else { Color32::from_rgb(235, 145, 85) }))); });
         }
         ui.label(RichText::new(if d.is_closed_manifold() { "Closed manifold" } else { "Open or non-manifold surface" }).color(DIM).small());
+        let production = crate::production::analyze(&evaluated);
+        head(ui, "Production Pipeline");
+        for (name, value) in [
+            ("Surface area", format!("{:.3}", production.surface_area)),
+            ("Volume", format!("{:.3}", production.signed_volume.abs())),
+            ("Connected islands", production.connected_components.to_string()),
+            ("UV coverage", format!("{:.0}%", production.uv_coverage * 100.0)),
+            ("Edge length · min / avg / max", format!("{:.3} / {:.3} / {:.3}", production.shortest_edge, production.average_edge, production.longest_edge)),
+        ] {
+            row(ui, name, |ui| ui.with_layout(Layout::right_to_left(Align::Center), |ui| ui.label(RichText::new(value).monospace().color(TEXT))));
+        }
+        ui.horizontal_wrapped(|ui| {
+            if btn(ui, "Generate 3 LOD meshes").on_hover_text("Create three simplified, separate mesh objects without changing the source").clicked() {
+                let id = o.id;
+                match ed.atomic("Generate LOD Meshes", |ed| {
+                    let source = ed.scene.get(id).cloned().ok_or("The selected object no longer exists.")?;
+                    if source.soft() { return Err("Choose an editable mesh object.".into()); }
+                    let base = ed.scene.eval(&source);
+                    let lods = crate::production::generate_lods(&base, &[0.75, 0.5, 0.25])?;
+                    let count = lods.len();
+                    for (index, mesh) in lods.into_iter().enumerate() {
+                        let mut copy = source.clone();
+                        copy.id = crate::scene::new_id();
+                        copy.name = format!("{} - LOD {}", source.name, index + 1);
+                        copy.mesh = std::sync::Arc::new(mesh);
+                        copy.mods.clear();
+                        copy.prim = None;
+                        copy.skin = None;
+                        copy.keys.clear();
+                        copy.attach = None;
+                        copy.rest = None;
+                        ed.scene.objects.push(copy);
+                    }
+                    Ok(format!("Created {count} simplified LOD meshes. The original object is unchanged."))
+                }) {
+                    Ok(message) => ed.say(message),
+                    Err(error) => ed.err(error),
+                }
+            }
+            if btn(ui, "Cloth drape · 48 frames").on_hover_text("Create a separate static drape from an open sheet mesh; no self-collision").clicked() {
+                let id = o.id;
+                match ed.atomic("Cloth Drape", |ed| {
+                    let source = ed.scene.get(id).cloned().ok_or("The selected object no longer exists.")?;
+                    if source.soft() { return Err("Choose an editable open sheet mesh.".into()); }
+                    let base = ed.scene.eval(&source);
+                    let (lo, hi) = base.bounds();
+                    let y_span = (hi.y - lo.y).max(1e-5);
+                    let mut pins: Vec<u32> = base.pos.iter().enumerate().filter(|(_, p)| p.y >= hi.y - y_span * 0.025).map(|(i, _)| i as u32).collect();
+                    if pins.len() >= base.pos.len() {
+                        let x_span = (hi.x - lo.x).max(1e-5);
+                        pins = base.pos.iter().enumerate().filter(|(_, p)| p.x >= hi.x - x_span * 0.025).map(|(i, _)| i as u32).collect();
+                    }
+                    let floor = lo.z - (hi - lo).max_element().max(1.0) * 3.0;
+                    let settings = crate::cloth::ClothConfig { floor_z: Some(floor), ..Default::default() };
+                    let draped = crate::cloth::simulate(&base, &pins, settings, 48)?;
+                    let mut copy = source.clone();
+                    copy.id = crate::scene::new_id();
+                    copy.name = format!("{} - Cloth Drape", source.name);
+                    copy.mesh = std::sync::Arc::new(draped);
+                    copy.mods.clear();
+                    copy.prim = None;
+                    copy.skin = None;
+                    copy.keys.clear();
+                    copy.attach = None;
+                    copy.rest = None;
+                    ed.scene.objects.push(copy);
+                    Ok("Created a 48-frame mass-spring cloth drape as a separate mesh. Self-collision and tearing are not implemented.".into())
+                }) {
+                    Ok(message) => ed.say(message),
+                    Err(error) => ed.err(error),
+                }
+            }
+        });
         head(ui, "Geometry Nodes");
         ui.add(Label::new(RichText::new("Build a procedural chain, then apply its evaluated result to the selected mesh. The original scene state remains undoable.").color(DIM)).wrap());
         let graph_count_before = self.graph_ops.len();
@@ -552,7 +626,25 @@ impl Panels {
             }
         }
         ui.horizontal(|ui| {
-            if btn(ui, "Clear graph").clicked() { self.graph_ops.clear(); }
+            if btn(ui, "Clear graph").clicked() { self.graph_ops.clear(); self.graph_preview = None; }
+            if btn(ui, "Preview graph").on_hover_text("Evaluate a non-destructive snapshot without changing the selected mesh").clicked() {
+                let mut nodes = vec![GeometryNode { id: 0, inputs: vec![], op: GeometryOp::Input }];
+                for (i, op) in self.graph_ops.iter().cloned().enumerate() {
+                    let mut inputs: Vec<u32> = self.graph_links.iter().filter(|(_, to)| *to == i).map(|(from, _)| *from as u32 + 1).collect();
+                    if inputs.is_empty() { inputs.push(0); }
+                    nodes.push(GeometryNode { id: i as u32 + 1, inputs, op });
+                }
+                let output = self.graph_output.filter(|i| *i < self.graph_ops.len()).map(|i| i as u32 + 1).unwrap_or(self.graph_ops.len() as u32);
+                let graph = GeometryGraph { nodes, output };
+                let source = ed.scene.eval(o);
+                match graph.evaluate(&source) {
+                    Ok((mesh, stats)) => {
+                        let report = crate::production::analyze(&mesh);
+                        self.graph_preview = Some(format!("Preview snapshot · {} nodes · {} vertices · {} faces · {:.1}% UV coverage. Refresh after changing nodes.", stats.evaluated_nodes, stats.output_vertices, stats.output_faces, report.uv_coverage * 100.0));
+                    }
+                    Err(error) => self.graph_preview = Some(format!("Preview failed: {error}")),
+                }
+            }
             if btn(ui, "Apply graph").clicked() {
                 let mut nodes = vec![GeometryNode { id: 0, inputs: vec![], op: GeometryOp::Input }];
                 for (i, op) in self.graph_ops.iter().cloned().enumerate() {
@@ -581,6 +673,9 @@ impl Panels {
                 }
             }
         });
+        if let Some(preview) = &self.graph_preview {
+            ui.add(Label::new(RichText::new(preview).color(DIM).small()).wrap());
+        }
         let mut save_graph = false;
         let mut apply_asset = None;
         let mut delete_asset = None;
