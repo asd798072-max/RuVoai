@@ -7,7 +7,7 @@ use glam::Vec3;
 #[derive(Clone, Copy, PartialEq, Default)]
 pub enum Tab { #[default] Object, Mods, Mat, Geometry, Sculpt, Scene, Fx }
 #[derive(Default)]
-pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, graph_object: Option<u64>, graph_ops: Vec<GeometryOp>, graph_positions: Vec<Pos2>, graph_links: Vec<(usize, usize)>, graph_link_from: Option<usize>, /** The explorer has its own panel. */ pub split: bool }
+pub struct Panels { pub props_hidden: bool, pub explorer_hidden: bool, pub tab: Tab, sculpting: bool, filter: String, rename: Option<(u64, String)>, snap: Option<Snap>, open: bool, mat: usize, drag_from: Option<usize>, layer: usize, was: Option<u64>, graph_object: Option<u64>, graph_ops: Vec<GeometryOp>, graph_positions: Vec<Pos2>, graph_links: Vec<(usize, usize)>, graph_link_from: Option<usize>, graph_output: Option<usize>, graph_notice: Option<String>, /** The explorer has its own panel. */ pub split: bool }
 
 fn label(ui: &mut Ui, s: &str) { ui.allocate_ui_with_layout(vec2(94.0, 26.0), Layout::left_to_right(Align::Center), |ui| { ui.set_min_size(vec2(94.0, 26.0)); ui.add(Label::new(RichText::new(s).color(DIM)).truncate()); }); }
 fn row<R>(ui: &mut Ui, s: &str, f: impl FnOnce(&mut Ui) -> R) -> R { ui.allocate_ui_with_layout(vec2(ui.available_width(), 26.0), Layout::left_to_right(Align::Center), |ui| { label(ui, s); f(ui) }).inner }
@@ -328,6 +328,8 @@ impl Panels {
             self.graph_positions.clear();
             self.graph_links.clear();
             self.graph_link_from = None;
+            self.graph_output = None;
+            self.graph_notice = None;
         }
         head(ui, "Mesh Intelligence");
         let evaluated = ed.scene.eval(o);
@@ -424,10 +426,22 @@ impl Panels {
                     let output = ui.interact(output_rect, ui.id().with(("geometry_graph_output", i)), Sense::click()).on_hover_text("Select this output");
                     painter.circle_filled(input_rect.center(), 5.0, if input.hovered() { Color32::WHITE } else { Color32::from_rgb(80, 170, 220) });
                     painter.circle_filled(output_rect.center(), 5.0, if output.hovered() || self.graph_link_from == Some(i) { Color32::WHITE } else { Color32::from_rgb(95, 190, 130) });
-                    if output.clicked() { self.graph_link_from = Some(i); }
+                    if output.clicked() { self.graph_link_from = Some(i); self.graph_notice = None; }
                     if input.clicked() {
                         if let Some(from) = self.graph_link_from.take() {
-                            if from != i && !self.graph_links.contains(&(from, i)) { self.graph_links.push((from, i)); }
+                            let target_is_join = matches!(self.graph_ops.get(i), Some(GeometryOp::Join));
+                            let target_is_input = matches!(self.graph_ops.get(i), Some(GeometryOp::Input));
+                            let has_input = self.graph_links.iter().any(|(_, to)| *to == i);
+                            if from >= i {
+                                self.graph_notice = Some("Connect from an earlier node to a later node to keep the graph acyclic.".into());
+                            } else if target_is_input {
+                                self.graph_notice = Some("Group Input cannot receive a connection.".into());
+                            } else if !target_is_join && has_input {
+                                self.graph_notice = Some("This node accepts one input. Use Join to combine branches.".into());
+                            } else if !self.graph_links.contains(&(from, i)) {
+                                self.graph_links.push((from, i));
+                                self.graph_notice = Some(format!("Connected Node {} → Node {}.", from + 1, i + 1));
+                            }
                         }
                     }
                     if response.hovered() { painter.rect_stroke(card, 7.0, Stroke::new(1.0, Color32::WHITE), StrokeKind::Inside); }
@@ -442,6 +456,28 @@ impl Panels {
                     ui.label(RichText::new("Click an output, then another node's input to connect them.").color(DIM).small());
                 }
             });
+            if let Some(message) = &self.graph_notice {
+                let good = message.starts_with("Connected");
+                ui.label(RichText::new(message).color(if good { Color32::from_rgb(95, 190, 130) } else { Color32::from_rgb(235, 145, 85) }).small());
+            }
+            ui.horizontal_wrapped(|ui| {
+                ui.label(RichText::new("Graph Output:").color(DIM));
+                for i in 0..self.graph_ops.len() {
+                    let selected = self.graph_output.unwrap_or(self.graph_ops.len().saturating_sub(1)) == i;
+                    if ui.selectable_label(selected, format!("Node {}", i + 1)).clicked() { self.graph_output = Some(i); }
+                }
+            });
+            if !self.graph_links.is_empty() {
+                ui.label(RichText::new("Connections").font(bold(11.5)).color(TEXT));
+                let mut unlink = None;
+                for (link_index, (from, to)) in self.graph_links.iter().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(format!("Node {} → Node {}", from + 1, to + 1)).color(DIM).small());
+                        if icon(ui, ph::X, false, 20.0, "Disconnect nodes").clicked() { unlink = Some(link_index); }
+                    });
+                }
+                if let Some(index) = unlink { self.graph_links.remove(index); }
+            }
         }
         let mut remove = None;
         let mut move_node = None;
@@ -505,6 +541,7 @@ impl Panels {
             self.graph_positions.remove(i);
             self.graph_links.retain(|(from, to)| *from != i && *to != i);
             for (from, to) in &mut self.graph_links { if *from > i { *from -= 1; } if *to > i { *to -= 1; } }
+            self.graph_output = self.graph_output.map(|out| if out == i { self.graph_ops.len().saturating_sub(1) } else if out > i { out - 1 } else { out });
             self.graph_link_from = None;
         } else if let Some((a, b)) = move_node {
             self.graph_ops.swap(a, b);
@@ -523,7 +560,8 @@ impl Panels {
                     if inputs.is_empty() { inputs.push(0); }
                     nodes.push(GeometryNode { id: i as u32 + 1, inputs, op });
                 }
-                let graph = GeometryGraph { nodes, output: self.graph_ops.len() as u32 };
+                let output = self.graph_output.filter(|i| *i < self.graph_ops.len()).map(|i| i as u32 + 1).unwrap_or(self.graph_ops.len() as u32);
+                let graph = GeometryGraph { nodes, output };
                 let id = o.id;
                 match ed.atomic("Apply Geometry Nodes", |ed| {
                     let source = {
