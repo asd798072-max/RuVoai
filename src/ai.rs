@@ -24,11 +24,11 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
    messages.push(json!({"role":"user","content":[{"type":"text","text":if text.trim().is_empty(){"حلل الصورة المرجعية، وإذا طلبت إنشاء شيء فأنشئه داخل RuVoai.".to_owned()}else{text.clone()}},{"type":"image_url","image_url":{"url":format!("data:{mime};base64,{data}")}}]}));
   }else{messages.push(json!({"role":role,"content":text}));}
  }
- let tools=native_tools();let mut calls=0usize;let mut tool_notes:Vec<String>=Vec::new();
+ let tools=native_tools();let mut calls=0usize;let mut transient_retries=0usize;let mut tool_notes:Vec<String>=Vec::new();
  for _ in 0..12{
   let body=json!({"model":MODEL,"messages":messages,"tools":tools,"tool_choice":"auto","parallel_tool_calls":false,"max_tokens":5000,"temperature":0.15});
   let response=match ureq::post(ENDPOINT).set("Authorization",&format!("Bearer {}",key.trim())).set("Content-Type","application/json").set("HTTP-Referer","https://github.com/asd798072-max/RuVoai").set("X-Title","RuVoai").send_string(&body.to_string()){
-   Ok(r)=>r,Err(ureq::Error::Status(status,r))=>{let b=r.into_string().unwrap_or_default();let v:Value=serde_json::from_str(&b).unwrap_or(Value::Null);let d=v.pointer("/error/message").and_then(Value::as_str).unwrap_or(b.trim());return Err(format!("رفض OpenRouter الطلب (HTTP {status}): {}",d.chars().take(400).collect::<String>()));},
+   Ok(r)=>r,Err(ureq::Error::Status(status,r))=>{let b=r.into_string().unwrap_or_default();if matches!(status,429|502|503)&&transient_retries<2{transient_retries+=1;std::thread::sleep(std::time::Duration::from_millis(700*transient_retries as u64));continue;}let v:Value=serde_json::from_str(&b).unwrap_or(Value::Null);let d=v.pointer("/error/message").and_then(Value::as_str).unwrap_or(b.trim());return Err(format!("OpenRouter rejected the request (HTTP {status}): {}",d.chars().take(400).collect::<String>()));},
    Err(ureq::Error::Transport(e))=>return Err(format!("تعذر الاتصال بـ OpenRouter: {e}"))
   };
   let raw=response.into_string().map_err(|e|format!("تعذر قراءة استجابة النموذج: {e}"))?;
@@ -149,7 +149,7 @@ MANDATORY WORKFLOW FOR EVERY CREATION REQUEST:
 2. Identify the subject, intended use, visual style, major components, proportions, silhouette, materials and required detail. For recognizable real-world subjects, use proportions before modeling when helpful.
 3. Make a short internal construction plan, then execute it in sensible stages. Use build for hard-surface geometry and connected custom meshes; use sculpt for blended organic surfaces; use sculpt_brush only to refine an existing editable mesh. Combine tools when the task needs both hard-surface and sculpted work.
 4. Do not stop after creating a placeholder, cube, square, base, or single primitive when the user asked for a complete object. A car request means a complete recognizable vehicle, not a box: chassis/frame, body shell, hood, cabin, roof, windows, doors, bumpers, grille, lamps, mirrors, wheel arches, four correctly placed wheels/tires and rims, plus appropriate details. Build coherent geometry and sensible proportions. Use nonfunctional visual modeling only; do not create operational real-world weapon mechanisms.
-5. After the main construction, call look_around for front, side, rear and corner views. Call inspect_mesh on important custom meshes and check_model for scene-wide checks. Use the returned evidence to find missing parts, bad proportions, intersections, gaps or invalid geometry.
+5. After the main construction, call screenshot separately for front, back, left, right, corner and top views. Call inspect_mesh on important custom meshes and check_model for scene-wide checks. Use the returned evidence to find missing parts, bad proportions, intersections, gaps or invalid geometry.
 6. Fix detected issues with more native tool calls. Repeat inspection after substantial repairs. Do not claim quality checks passed unless the tools confirm it.
 7. Finish with a concise response in the user's language, naming what was actually created and any remaining limitations.
 
