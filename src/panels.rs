@@ -441,6 +441,84 @@ impl Panels {
                 }
             }
         });
+        let mut save_graph = false;
+        let mut apply_asset = None;
+        let mut delete_asset = None;
+        ui.horizontal(|ui| {
+            if btn(ui, "Save reusable graph").clicked() { save_graph = true; }
+        });
+        if !ed.scene.geometry_graphs.is_empty() {
+            head(ui, "Saved Geometry Graphs");
+            for (index, asset) in ed.scene.geometry_graphs.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&asset.name).color(TEXT));
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if icon(ui, ph::TRASH, false, 24.0, "Delete saved graph").clicked() { delete_asset = Some(index); }
+                        if btn(ui, "Apply").clicked() { apply_asset = Some((index, asset.graph.clone())); }
+                    });
+                });
+            }
+        }
+        if save_graph {
+            if self.graph_ops.is_empty() {
+                ed.err("Add at least one node before saving a reusable graph.");
+            } else {
+                let mut nodes = vec![GeometryNode { id: 0, inputs: vec![], op: GeometryOp::Input }];
+                let mut previous = 0u32;
+                for (i, op) in self.graph_ops.iter().cloned().enumerate() {
+                    let id = i as u32 + 1;
+                    nodes.push(GeometryNode { id, inputs: vec![previous], op });
+                    previous = id;
+                }
+                let graph = GeometryGraph { nodes, output: previous };
+                match graph.validate() {
+                    Err(error) => ed.err(error),
+                    Ok(()) => match ed.atomic("Save Geometry Graph", |ed| {
+                        let mut index = 1usize;
+                        let name = loop {
+                            let candidate = format!("Geometry Graph {index:03}");
+                            if !ed.scene.geometry_graphs.iter().any(|asset| asset.name == candidate) { break candidate; }
+                            index += 1;
+                        };
+                        ed.scene.geometry_graphs.push(crate::geometry_nodes::GeometryAsset { name: name.clone(), graph });
+                        Ok(format!("Saved {name} to this project."))
+                    }) {
+                        Ok(message) => ed.say(message),
+                        Err(error) => ed.err(error),
+                    }
+                }
+            }
+        }
+        if let Some((index, graph)) = apply_asset {
+            let id = o.id;
+            match ed.atomic("Apply Saved Geometry Graph", |ed| {
+                let source = {
+                    let object = ed.scene.get(id).ok_or("The selected object no longer exists.")?;
+                    if object.soft() { return Err("Choose an editable mesh object.".into()); }
+                    ed.scene.eval(object)
+                };
+                let (mesh, stats) = graph.evaluate(&source)?;
+                let object = ed.scene.get_mut(id).ok_or("The selected object no longer exists.")?;
+                object.mesh = std::sync::Arc::new(mesh);
+                object.mods.clear();
+                object.prim = None;
+                let name = ed.scene.geometry_graphs.get(index).map(|a| a.name.as_str()).unwrap_or("Saved graph");
+                Ok(format!("Applied {name}: {} vertices and {} faces.", stats.output_vertices, stats.output_faces))
+            }) {
+                Ok(message) => ed.say(message),
+                Err(error) => ed.err(error),
+            }
+        }
+        if let Some(index) = delete_asset {
+            match ed.atomic("Delete Geometry Graph", |ed| {
+                if index >= ed.scene.geometry_graphs.len() { return Err("Saved graph no longer exists.".into()); }
+                let removed = ed.scene.geometry_graphs.remove(index);
+                Ok(format!("Deleted {}.", removed.name))
+            }) {
+                Ok(message) => ed.say(message),
+                Err(error) => ed.err(error),
+            }
+        }
         if self.graph_ops.is_empty() { ui.label(RichText::new("No procedural operations yet. Add a node above to start.").color(DIM).small()); }
     }
 
