@@ -4,18 +4,6 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::path::Path;
 
-fn is_shas_request(history: &[(String, String)]) -> bool {
-    let q = history.iter().rev().find(|(r, _)| r == "user").map(|x| x.1.to_lowercase()).unwrap_or_default();
-    q.contains("شاص") || q.contains("land cruiser 70") || q.contains("landcruiser 70") || q.contains("shas")
-}
-
-fn shas_reply() -> Reply {
-    Reply {
-        text: "لم يستجب مزود الذكاء الاصطناعي؛ استخدمت المولّد المحلي لإنشاء نموذج شاص قابل للتعديل.".into(),
-        build_code: Some(crate::shas::code()),
-    }
-}
-
 const ENDPOINT: &str = "https://openrouter.ai/api/v1/chat/completions";
 const MODEL: &str = "nvidia/nemotron-3.5-super-vl:free";
 const MAX_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
@@ -28,9 +16,6 @@ pub struct Reply {
 
 pub fn chat(key: &str, history: &[(String,String)], image: Option<&Path>) -> Result<Reply, String> {
     let latest = history.last().map(|x| x.1.as_str()).unwrap_or("");
-    let is_shas = is_shas_request(history);
-    // The built-in Shas generator must not depend on network/model availability.
-    if is_shas { return Ok(shas_reply()); }
     if key.trim().is_empty() { return Err("أدخل مفتاح OpenRouter أولاً.".into()); }
     if latest.trim().is_empty() && image.is_none() { return Err("اكتب طلباً أو أرفق صورة.".into()); }
     let mut messages = vec![json!({"role":"system","content":system_prompt()})];
@@ -76,7 +61,7 @@ pub fn chat(key: &str, history: &[(String,String)], image: Option<&Path>) -> Res
             };
         }
         Err(ureq::Error::Transport(error)) => {
-            return if is_shas { Ok(shas_reply()) } else { Err(format!("تعذر الاتصال بـ OpenRouter: {error}")) };
+            return Err(format!("تعذر الاتصال بـ OpenRouter: {error}"));
         }
     };
     let raw = response.into_string().map_err(|e| format!("تعذر قراءة استجابة النموذج: {e}"))?;
@@ -89,20 +74,18 @@ pub fn chat(key: &str, history: &[(String,String)], image: Option<&Path>) -> Res
     });
     let Some(content) = content else {
         let detail = value.pointer("/error/message").and_then(Value::as_str).unwrap_or("النموذج لم يرجع إجابة.");
-        return if is_shas { Ok(shas_reply()) } else { Err(detail.to_owned()) };
+        return Err(detail.to_owned());
     };
     let cleaned = content.trim();
     let parsed: Value = match serde_json::from_str(cleaned) {
         Ok(value) => value,
-        Err(_) => return if is_shas { Ok(shas_reply()) } else { Err("النموذج أرسل تنسيقاً غير مفهوم. أعد المحاولة.".into()) },
+        Err(_) => return Err("النموذج أرسل تنسيقاً غير مفهوم. أعد المحاولة.".into()),
     };
     let text = parsed.get("message").and_then(Value::as_str).or_else(|| parsed.get("text").and_then(Value::as_str)).unwrap_or("").to_owned();
     let action = parsed.get("action").and_then(Value::as_str).unwrap_or("chat");
-    if is_shas && action != "build" { return Ok(shas_reply()); }
     let build_code = if action == "build" {
         match parsed.get("code").and_then(Value::as_str).filter(|code| !code.trim().is_empty()) {
             Some(code) => Some(code.to_owned()),
-            None if is_shas => return Ok(shas_reply()),
             None => return Err("طلب الإنشاء لم يتضمن كود البناء.".into()),
         }
     } else { None };
@@ -128,11 +111,4 @@ The output JSON must be valid and the code must be a single escaped JSON string.
 mod tests {
     use super::*;
 
-    #[test]
-    fn shas_request_uses_local_builder_without_api_key() {
-        let history = vec![("user".to_owned(), "اصنع سيارة شاص".to_owned())];
-        let reply = chat("", &history, None).unwrap();
-        assert!(reply.build_code.as_deref().unwrap_or("").contains("Shas chassis"));
-        assert!(reply.build_code.as_deref().unwrap_or("").matches("step(#{").count() >= 35);
-    }
 }
