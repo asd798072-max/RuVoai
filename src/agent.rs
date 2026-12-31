@@ -89,7 +89,7 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
                 "Draw" => crate::sculpt::Brush::Draw, "Sharp" => crate::sculpt::Brush::Sharp,
                 "Clay" => crate::sculpt::Brush::Clay, "Layer" => crate::sculpt::Brush::Layer,
                 "Inflate" => crate::sculpt::Brush::Inflate, "Crease" => crate::sculpt::Brush::Crease,
-                "Smooth" => crate::sculpt::Brush::Smooth, "Elastic" => crate::sculpt::Brush::Elastic,
+                "Smooth" => crate::sculpt::Brush::Smooth, "Polish" => crate::sculpt::Brush::Polish, "Elastic" => crate::sculpt::Brush::Elastic,
                 "Flatten" => crate::sculpt::Brush::Flatten, "Scrape" => crate::sculpt::Brush::Scrape,
                 "Pinch" => crate::sculpt::Brush::Pinch, "Grab" => crate::sculpt::Brush::Grab,
                 "Mask" => crate::sculpt::Brush::Mask, _ => return Err("Choose a supported sculpt brush.".into())
