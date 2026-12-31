@@ -534,6 +534,28 @@ mod t {
     use super::*;
     use crate::forge::*;
     #[test]
+    fn localized_weight_paint_keeps_normalized_four_influences() {
+        let (mut scene, id) = dog();
+        let bone_name = "Front thigh Left";
+        let before = {
+            let object = scene.get(id).unwrap();
+            object.skin.as_ref().unwrap().weigh(&object.mesh)
+        };
+        let changed = paint_weights(&mut scene, id, bone_name, Vec3::new(0.2, -0.5, 0.9), 0.35, 0.85, "Add").unwrap();
+        assert!(changed > 0, "the brush should affect vertices inside its radius");
+        let object = scene.get(id).unwrap();
+        let skin = object.skin.as_ref().unwrap();
+        assert_eq!(skin.weights.len(), object.mesh.pos.len());
+        assert!(skin.weights.iter().all(|(_, w)| {
+            (w.iter().sum::<f32>() - 1.0).abs() < 1e-4
+                && w.iter().all(|x| x.is_finite() && *x >= 0.0)
+        }));
+        assert!(skin.weights.iter().any(|(ids, w)| ids.iter().zip(w).any(|(i, x)| *i < skin.bones.len() as u16 && *x > 0.5)));
+        assert!(skin.weights.iter().zip(&before).any(|(a, b)| a != b), "painted weights must differ from auto weights");
+        assert!(paint_weights(&mut scene, id, bone_name, Vec3::ZERO, 0.0, 1.0, "Add").is_err());
+        assert!(paint_weights(&mut scene, id, "missing bone", Vec3::ZERO, 1.0, 0.5, "Add").is_err());
+    }
+    #[test]
     fn studio_dog_animated_skin_round_trip() {
         let (mut s, id) = dog();
         let count=s.get(id).unwrap().skin.as_ref().unwrap().bones.len();
