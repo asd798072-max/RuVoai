@@ -29,6 +29,11 @@ pub struct GeometryGraph {
     pub nodes: Vec<GeometryNode>,
     pub output: u32,
 }
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GeometryAsset {
+    pub name: String,
+    pub graph: GeometryGraph,
+}
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct GraphStats {
     pub evaluated_nodes: usize,
