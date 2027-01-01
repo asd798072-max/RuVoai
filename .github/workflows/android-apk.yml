@@ -44,7 +44,7 @@ jobs:
           echo "NDK=$ANDROID_HOME/ndk/27.2.12479018" >> "$GITHUB_ENV"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android
+          targets: aarch64-linux-android, x86_64-linux-android
       - uses: Swatinem/rust-cache@v2
       - name: Install native build utilities
         run: sudo apt-get update && sudo apt-get install -y zip unzip
