@@ -212,6 +212,17 @@ mod android {
         let path=st(&mut env,&path);
         std::panic::catch_unwind(|| crate::py::worker(path)).unwrap_or(false) as u8
     }
+    /// Creates a real interpreter input for the CI-only Android smoke path.
+    #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_preparePythonSmoke(mut env:JNIEnv,_:JClass,path:JString)->jni::sys::jboolean {
+        let path=st(&mut env,&path);
+        std::panic::catch_unwind(|| {
+            let dir=std::path::PathBuf::from(path);
+            std::fs::create_dir_all(&dir).ok()?;
+            let file=std::fs::File::create(dir.join("in")).ok()?;
+            serde_json::to_writer(file,&("print('hi')",crate::scene::Scene::default())).ok()?;
+            Some(())
+        }).ok().flatten().is_some() as u8
+    }
     #[no_mangle] pub extern "system" fn Java_app_real_studio_Core_start(_: JNIEnv, _: JClass) {
         start(|n| { let n = CString::new(n).unwrap(); unsafe { let p = eglGetProcAddress(n.as_ptr()); if p.is_null() { dlsym(std::ptr::null_mut(), n.as_ptr()) } else { p } } });
     }
