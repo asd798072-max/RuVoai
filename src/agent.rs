@@ -334,6 +334,7 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
         "look_around" => {
             let mut e = craft::double(ed, time(args)?);
             e.cam.ortho=false;
+            if args["ground"] == false { e.grid = false; e.checker = false; }
             let only = match args["object"].as_str() { Some(n) => Some(find(ed, &Some(n.into()))?), None => None };
             let mut l = vec![];
             let mut names = vec![];
