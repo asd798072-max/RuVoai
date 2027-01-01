@@ -52,7 +52,7 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
 pub fn run_tracked(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::camera::Camera>) -> R<Out> {
     // Keep recursive scripting and geometry off Android's small GL thread stack.
     // Only CPU-side Editor state is borrowed. The caller waits before drawing again.
-    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"act"|"motion"|"effect"|"lighting"|"uv"|"look_around"|"check_model"|"blueprint"|"sculpt_brush"|"inspect_mesh"|"geometry_graph"|"modifier_stack") {
+    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"act"|"motion"|"effect"|"lighting"|"uv"|"look_around"|"check_model"|"blueprint"|"sculpt_brush"|"inspect_mesh"|"geometry_graph"|"modifier_stack"|"select_faces") {
         return std::thread::scope(|scope| {
             std::thread::Builder::new().name("model-worker".into()).stack_size(16 << 20)
                 .spawn_scoped(scope, || dispatch(ed,tool,args,route))
@@ -144,7 +144,31 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
         }
         "scenes" => Ok(Out::Text(crate::scenes::tool(ed,args)?)),
         "get_scene" => Ok(Out::Text(describe(ed))),
-        "undo" => { ed.undo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
+        "select_faces" => {
+            let object = args["object"].as_str().ok_or("select_faces needs an exact object name")?;
+            let id = find(ed, &Some(object.to_owned()))?;
+            let mesh = ed.scene.get(id).ok_or("That object no longer exists.")?.mesh.clone();
+            let indices = args["indices"].as_array().ok_or("indices must be a list of zero-based face IDs")?;
+            if indices.is_empty() || indices.len() > 10000 { return Err("Give between 1 and 10000 face IDs.".into()); }
+            let mut ids = Vec::with_capacity(indices.len());
+            for value in indices {
+                let i = value.as_u64().ok_or("Every face ID must be a non-negative integer.")? as usize;
+                if i >= mesh.faces.len() { return Err(format!("Face ID {i} is out of range; this mesh has {} faces. IDs start at zero.", mesh.faces.len())); }
+                ids.push(i);
+            }
+            ids.sort_unstable(); ids.dedup();
+            ed.sel = vec![id];
+            ed.mode = Mode::Edit;
+            ed.smode = ops::SelMode::Face;
+            ed.esel = ops::Sel::from_faces(&mesh, ids.iter().copied());
+            Ok(Out::Text(format!("Selected {} exact face ID(s) on {}. Face IDs are zero-based and refer to the object's base mesh; selection mode is Face Edit.", ids.len(), object)))
+        }
+        "undo" => {
+            let steps = args["steps"].as_u64().unwrap_or(1) as usize;
+            if !(1..=50).contains(&steps) { return Err("steps must be from 1 to 50.".into()); }
+            let done = ed.undo_many(steps);
+            Ok(Out::Text(format!("Undid {done} step(s).")))
+        }
         "screenshot" => {
             use std::f32::consts::{FRAC_PI_2 as Q, PI};
             let v = match args["view"].as_str().unwrap_or("current") { "current" => None, "corner" => Some((-0.9, 0.5)), "front" => Some((-Q, 0.0)), "back" => Some((Q, 0.0)), "right" => Some((0.0, 0.0)), "left" => Some((PI, 0.0)), "top" => Some((-Q, 1.5607)), x => return Err(format!("There is no view called {x}")) };
@@ -284,7 +308,12 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
             Ok(Out::Text(text))
         }
         "check_model" => Ok(Out::Text(craft::check(ed, 8.0).to_string())),
-        "redo" => { ed.redo(); Ok(Out::Text(ed.toast.last().map(|t| t.0.clone()).unwrap_or_default())) }
+        "redo" => {
+            let steps = args["steps"].as_u64().unwrap_or(1) as usize;
+            if !(1..=50).contains(&steps) { return Err("steps must be from 1 to 50.".into()); }
+            let done = ed.redo_many(steps);
+            Ok(Out::Text(format!("Redid {done} step(s).")))
+        }
         "look_around" => {
             let mut e = craft::double(ed, time(args)?);
             e.cam.ortho=false;
