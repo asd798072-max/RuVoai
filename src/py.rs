@@ -630,6 +630,15 @@ mod t {
         let output = go(&mut e, "print('hi')").expect("Python VM should run a basic print script");
         assert!(output.contains("hi"), "expected Python output to contain hi, got: {output:?}");
     }
+    #[test]
+    fn python_bpy_math_mesh_smoke() {
+        let mut e = Editor::new(Scene::default());
+        let output = go(&mut e, "import bpy, math\nbpy.ops.mesh.primitive_cube_add(location=(2, 0, 0))\nprint('hi', math.sqrt(81))")
+            .expect("Python VM should run bpy, math and mesh creation");
+        assert!(output.contains("hi 9.0"), "expected Python math output, got: {output:?}");
+        assert_eq!(e.scene.objects.len(), 1, "Python should commit the created mesh");
+        assert_eq!(e.scene.objects[0].name, "Cube");
+    }
 
     #[test]
     fn studio_worker_roundtrip(){
