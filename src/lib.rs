@@ -24,7 +24,7 @@ struct Song { file: String, title: String, artist: String }
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
-struct Settings { ai_key: String, voxel:bool, songs: Vec<Song>, recent: Vec<String>, mute: bool, no_music: bool, project_volume: Option<u8>, saved_worker:String, link_host: String, link_key: String, link_on: bool, /** AIs the user approved for this link. */ link_ok: Vec<String>, /** Stop when the app leaves the screen. */ link_rest: bool }
+struct Settings { ai_key: String, ai_model:String, voxel:bool, songs: Vec<Song>, recent: Vec<String>, mute: bool, no_music: bool, project_volume: Option<u8>, saved_worker:String, link_host: String, link_key: String, link_on: bool, /** AIs the user approved for this link. */ link_ok: Vec<String>, /** Stop when the app leaves the screen. */ link_rest: bool }
 #[test]
 fn studio_music_settings(){
     let mut s:Settings=serde_json::from_str("{}").unwrap();
@@ -164,6 +164,12 @@ struct App {
     /// AI assistant is opened only by the in-studio button.
     ai_open: bool,
     ai_key: String,
+    ai_model_filter: String,
+    ai_models: Vec<ai::Model>,
+    ai_models_rx: Option<Receiver<Result<Vec<ai::Model>,String>>>,
+    ai_models_loading: bool,
+    ai_models_requested: bool,
+    ai_models_error: String,
     ai_prompt: String,
     ai_messages: Vec<(String,String)>,
     ai_build_rx: Option<Receiver<BuildResult>>,
@@ -210,7 +216,7 @@ impl App {
         let logo = Self::look(ctx);
         let set = Settings::load();
         let ai_key = set.ai_key.clone();
-        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), ai_open: false, ai_key, ai_prompt: String::new(), ai_messages: vec![], ai_build_rx: None, ai_build_revision: 0, ai_answer: String::new(), ai_image: None, ai_busy: false, ai_rx: None };
+        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), ai_open: false, ai_key, ai_model_filter: String::new(), ai_models: vec![], ai_models_rx: None, ai_models_loading: false, ai_models_requested: false, ai_models_error: String::new(), ai_prompt: String::new(), ai_messages: vec![], ai_build_rx: None, ai_build_revision: 0, ai_answer: String::new(), ai_image: None, ai_busy: false, ai_rx: None };
         a.send_songs();
         a
     }
@@ -1384,7 +1390,33 @@ impl App {
         });
     }
 
+    fn request_ai_models(&mut self, ctx: &Context) {
+        if self.ai_models_loading { return; }
+        self.ai_models_loading = true;
+        self.ai_models_error.clear();
+        let key = self.ai_key.clone();
+        let (tx, rx) = channel();
+        self.ai_models_rx = Some(rx);
+        let repaint = ctx.clone();
+        let _ = std::thread::Builder::new().name("ruvoai-model-catalog".into()).spawn(move || {
+            let _ = tx.send(ai::list_models(&key));
+            repaint.request_repaint();
+        });
+    }
+
     fn ai_window(&mut self, ctx: &Context) {
+        if self.ai_open && !self.ai_models_requested && !self.ai_key.trim().is_empty() {
+            self.ai_models_requested = true;
+            self.request_ai_models(ctx);
+        }
+        if let Some(rx) = self.ai_models_rx.take() {
+            match rx.try_recv() {
+                Ok(Ok(models)) => { self.ai_models = models; self.ai_models_loading = false; self.ai_models_error.clear(); }
+                Ok(Err(error)) => { self.ai_models_loading = false; self.ai_models_error = error; }
+                Err(TryRecvError::Empty) => self.ai_models_rx = Some(rx),
+                Err(TryRecvError::Disconnected) => { self.ai_models_loading = false; self.ai_models_error = "انقطع تحديث قائمة النماذج.".into(); }
+            }
+        }
         if let Some(rx) = self.ai_rx.take() {
             match rx.try_recv() {
                 Ok(Ok((reply, mut result))) => {
@@ -1448,6 +1480,7 @@ impl App {
         let mut choose_image = false;
         let mut remove_image = false;
         let mut save_key = false;
+        let mut refresh_models = false;
         egui::Window::new(RichText::new("✦  RuVoai AI").font(bold(if phone {15.0} else {17.0})))
             .id(Id::new("ruvoai-ai-chat-window"))
             .collapsible(false).resizable(!phone).fixed_size(vec2(width, height))
@@ -1468,6 +1501,27 @@ impl App {
                     self.set.ai_key = self.ai_key.clone();
                     self.set.save();
                 }
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("النموذج").strong());
+                    if ui.add_enabled(!self.ai_models_loading && !self.ai_key.trim().is_empty(), egui::Button::new(if self.ai_models_loading { "جارٍ التحديث…" } else { "تحديث القائمة" })).clicked() { refresh_models = true; }
+                });
+                ui.add(TextEdit::singleline(&mut self.ai_model_filter).hint_text("ابحث عن نموذج بالاسم أو المعرّف").desired_width(ui.available_width()));
+                let selected_name = self.ai_models.iter().find(|m|m.id==self.set.ai_model).map(|m|m.name.as_str()).unwrap_or(&self.set.ai_model);
+                ComboBox::from_id_salt("ruvoai-model-picker").selected_text(if self.set.ai_model.trim().is_empty() { ai::DEFAULT_MODEL } else { selected_name }).width(ui.available_width()).show_ui(ui, |ui| {
+                    ScrollArea::vertical().max_height(190.0).show(ui, |ui| {
+                        let query = self.ai_model_filter.to_lowercase();
+                        for model in self.ai_models.iter().filter(|m| query.is_empty() || m.id.to_lowercase().contains(&query) || m.name.to_lowercase().contains(&query)).take(if query.is_empty(){80}else{250}) {
+                            let label = format!("{}  ·  {}  ·  {}  ·  {}", model.name, if model.free {"مجاني"} else {"مدفوع"}, if model.vision {"يدعم الصور"} else {"نص فقط"}, model.id);
+                            if ui.selectable_label(self.set.ai_model==model.id, label).clicked() {
+                                self.set.ai_model = model.id.clone();
+                                self.set.save();
+                            }
+                        }
+                    });
+                });
+                if self.ai_models_loading { ui.small("يتم تحميل كتالوج النماذج المتوافقة مع استدعاء الأدوات…"); }
+                if !self.ai_models_error.is_empty() { ui.colored_label(RED, &self.ai_models_error); }
+                ui.small(format!("{} نموذج متاح في القائمة. النماذج المدفوعة قد تستهلك رصيد OpenRouter.", self.ai_models.len()));
                 ui.separator();
                 let history_height = (ui.available_height() - if self.ai_image.is_some() { 116.0 } else { 88.0 }).max(90.0);
                 ScrollArea::vertical().id_salt("ruvoai-ai-history").auto_shrink([false,false]).stick_to_bottom(true).max_height(history_height).show(ui, |ui| {
@@ -1522,11 +1576,16 @@ impl App {
                 ui.label(RichText::new("يمكنك طلب الإنشاء مباشرة؛ ستُضاف النتيجة إلى المشهد الحالي.").color(DIM).small());
             });
         self.ai_open = open;
+        if refresh_models {
+            self.ai_models_requested = true;
+            self.request_ai_models(ctx);
+        }
         if remove_image { self.ai_image = None; }
         if choose_image { files::pick(Pick::Image); }
         if send {
             let prompt = std::mem::take(&mut self.ai_prompt);
             let key = self.ai_key.clone();
+            let model = if self.set.ai_model.trim().is_empty() { ai::DEFAULT_MODEL.to_owned() } else { self.set.ai_model.clone() };
             self.set.ai_key = key.clone();
             self.set.save();
             let image = self.ai_image.clone();
@@ -1538,7 +1597,7 @@ impl App {
             let (tx, rx) = channel();
             self.ai_busy = true;
             let worker = std::thread::Builder::new().name("ruvoai-ai-agent".into()).stack_size(16 << 20).spawn(move || {
-                let result = ai::chat(&key, &history, image.as_deref(), &mut copy, voxel).map(|reply| (reply, copy));
+                let result = ai::chat(&key, &model, &history, image.as_deref(), &mut copy, voxel).map(|reply| (reply, copy));
                 let _ = tx.send(result);
             });
             match worker {
