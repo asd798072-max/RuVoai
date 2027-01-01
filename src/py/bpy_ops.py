@@ -20,8 +20,10 @@ for _g in _groups: globals()[_g] = _Group(_g)
 def _op(where):
     def d(f): setattr(globals()[where], f.__name__.lstrip('_'), _Op(f)); return f
     return d
+# These context/UI operations are intentionally unavailable in the headless sandbox.
+# Returning CANCELLED is important: scripts must never be told an unimplemented operation succeeded.
 def _quiet(where, *names):
-    for n in names: setattr(globals()[where], n, _Op(lambda **k: _F))
+    for n in names: setattr(globals()[where], n, _Op(lambda **k: _C))
 _quiet('view3d', 'view_all', 'view_axis', 'view_selected', 'view_camera', 'snap_cursor_to_center', 'camera_to_view', 'camera_to_view_selected', 'localview', 'toggle_shading')
 _quiet('wm', 'redraw_timer', 'save_as_mainfile', 'save_mainfile', 'read_homefile', 'context_set_enum', 'save_userpref')
 _quiet('ed', 'undo_push', 'undo', 'flush_edits'); _quiet('outliner', 'orphans_purge', 'item_activate'); _quiet('screen', 'animation_play', 'frame_jump', 'animation_cancel'); _quiet('preferences', 'addon_enable', 'addon_disable'); _quiet('render', 'render', 'opengl', 'view_show'); _quiet('scene', 'new', 'view_layer_add', 'freestyle_lineset_add'); _quiet('export_scene', 'gltf', 'fbx', 'obj'); _quiet('sculpt', 'sculptmode_toggle'); _quiet('mesh', 'customdata_custom_splitnormals_clear', 'customdata_custom_splitnormals_add', 'mark_seam', 'uv_texture_add', 'vertex_color_add', 'select_axis')
