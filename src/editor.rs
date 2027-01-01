@@ -819,7 +819,7 @@ impl Editor {
         let mut t = self.scene.eval(self.scene.get(id).unwrap());
         let inv = self.scene.get(id).unwrap().mat().inverse();
         let mut mats = self.scene.get(id).unwrap().mats.clone();
-        for x in self.sel.iter().filter(|x| **x != id) { let o = self.scene.get(*x).unwrap(); let mut m = self.scene.eval(o); m.transform(inv * o.mat()); let off = mats.len() as u16; m.faces.iter_mut().for_each(|f| f.mat += off); mats.extend(o.mats.clone()); t = crate::csg::boolean(&t, &m, op); }
+        for x in self.sel.iter().filter(|x| **x != id) { let o = self.scene.get(*x).unwrap(); let mut m = self.scene.eval(o); m.transform(inv * o.mat()); if op == BoolOp::Difference { // Difference cavity faces inherit the kept body's first material, not the cutter's default material. m.faces.iter_mut().for_each(|f| f.mat = 0); } else { let off = mats.len() as u16; m.faces.iter_mut().for_each(|f| f.mat += off); mats.extend(o.mats.clone()); } t = crate::csg::boolean(&t, &m, op); }
         if t.faces.is_empty() { let (_, s) = self.undo.pop().unwrap(); self.restore(s); return self.err("Those shapes leave nothing behind"); }
         let s = std::mem::take(&mut self.sel);
         self.scene.objects.retain(|o| o.id == id || !s.contains(&o.id));
