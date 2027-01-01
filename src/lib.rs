@@ -25,7 +25,7 @@ struct Song { file: String, title: String, artist: String }
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
 struct Settings {
- songs: Vec<Song>, recent: Vec<String>, mute: bool, no_music: bool, project_volume: Option<u8>, saved_worker:String, link_host: String, link_key: String, link_on: bool, /** AIs the user approved for this link. */ link_ok: Vec<String>, /** Stop when the app leaves the screen. */ link_rest: bool }
+ songs: Vec<Song>, recent: Vec<String>, mute: bool, no_music: bool, project_volume: Option<u8>, voxel: bool, saved_worker:String, link_host: String, link_key: String, link_on: bool, /** AIs the user approved for this link. */ link_ok: Vec<String>, /** Stop when the app leaves the screen. */ link_rest: bool }
 #[test]
 fn studio_music_settings(){
     let mut s:Settings=serde_json::from_str("{}").unwrap();
