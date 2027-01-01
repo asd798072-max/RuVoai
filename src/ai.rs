@@ -66,7 +66,7 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
    let raw_args=call.pointer("/function/arguments").and_then(Value::as_str).unwrap_or("{}");
    let args:Value=serde_json::from_str(raw_args).map_err(|_|format!("الأداة {name} استلمت معاملات JSON غير صالحة."))?;
    let result=match crate::agent::run(editor,name,&args){
-    Ok(crate::agent::Out::Text(t))=>t,Ok(crate::agent::Out::Pic(t,_))=>format!("{t}\n[تم إنشاء معاينة داخل RuVoai.]"),
+    Ok(crate::agent::Out::Text(t))=>t,Ok(crate::agent::Out::Pic(t,image))=>{messages.push(json!({"role":"tool","tool_call_id":id,"name":name,"content":t}));messages.push(json!({"role":"user","content":[{"type":"text","text":"Visual inspection image returned by the RuVoai tool. Inspect this image carefully and use it to identify defects before continuing."},{"type":"image_url","image_url":{"url":format!("data:image/jpeg;base64,{image}")}}]}));continue;},
     Ok(crate::agent::Out::Shot)=>"تم التقاط العرض.".into(),Ok(crate::agent::Out::Later(rx))=>{let done=rx.recv().map_err(|_|"Python stopped before returning a result.".to_string())??;match done.what{crate::agent::Made::Scene(model,opts)=>{let applied=crate::agent::python_now(editor,&model,&opts)?;format!("Python completed and applied its scene changes. {} {}",applied.text,if applied.image.is_some(){"A preview was generated."}else{""})},_=>return Err("Python returned an unsupported result.".into())}},Err(e)=>format!("Tool error: {e}")
    };
    let note=result.chars().take(700).collect::<String>();
@@ -80,9 +80,9 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
 fn requests_scene_change(text:&str)->bool{
  let s=text.to_lowercase();
  [
-  "اصنع","سو لي","ابن لي","أنشئ","انشئ","صمم لي","صمّم لي","انحت","عدّل المجسم","عدل المجسم",
+  "اصنع","سو لي","ابن لي","أنشئ","انشئ","صمم لي","صمّم لي","انحت","عدّل المجسم","عدل المجسم","حرّك","حرك","غيّر شكل","غير شكل","عدّل الوجه","عدل الوجه","عدّل الحافة","عدل الحافة","عدّل الرأس","عدل الرأس","افحص","تحقق من","أصلح","اصلح","لف الكاميرا","صور المجسم",
   "افحص المجسم","أضف إلى المشهد","اضف الى المشهد","احذف من المشهد",
-  "create a","create me","build a","build me","make a","make me","model a","sculpt the","edit the model","inspect the model"
+  "create a","create me","build a","build me","make a","make me","model a","sculpt the","edit the model","inspect the model","move the vertex","move the face","edit the mesh","repair the mesh","look around","inspect from"
  ].iter().any(|needle|s.contains(needle))
 }
 fn tool(name:&str,description:&str,parameters:Value)->Value{
@@ -149,6 +149,11 @@ fn native_tools()->Vec<Value>{
   tool("inspect_mesh","Inspect topology and mesh validity for a named editable mesh.",json!({"type":"object","required":["object"],"additionalProperties":false,"properties":{"object":{"type":"string"}}})),
   tool("check_model","Run scene-wide geometry and construction checks.",no.clone()),
   tool("screenshot","Capture an orthographic view of the current model. Call separately for front, back, left, right, corner and top.",json!({"type":"object","required":["view"],"additionalProperties":false,"properties":{"view":{"type":"string","enum":["current","corner","front","back","right","left","top"]}}})),
+  tool("look_around","Capture actual rendered inspection images from one or more named views, or from a custom camera position. These images are returned to you for visual analysis; use them to find and repair defects.",json!({"type":"object","additionalProperties":false,"properties":{"object":{"type":"string"},"views":{"type":"array","minItems":1,"maxItems":9,"items":{"type":"string","enum":["front","back","right","left","front right","front left","back right","back left","top","bottom"]}},"from":vec3,"at":vec3,"time":{"type":"number","minimum":0,"maximum":600}}})),
+  tool("modifier_stack","Inspect and manage a non-destructive modifier stack. Use list before changing it; move, toggle or apply only when requested or required for a validated result.",json!({"type":"object","required":["object","action"],"additionalProperties":false,"properties":{"object":{"type":"string"},"action":{"type":"string","enum":["list","move","toggle","apply"]},"from":{"type":"integer","minimum":0},"to":{"type":"integer","minimum":0},"index":{"type":"integer","minimum":0},"enabled":{"type":"boolean"}}})),
+  tool("geometry_graph","Apply a procedural geometry node graph to an existing mesh. Use a valid Input node and connect operations by node IDs. Keep graphs compact and inspect the resulting mesh.",json!({"type":"object","required":["object","graph"],"additionalProperties":false,"properties":{"object":{"type":"string"},"graph":{"type":"object","required":["nodes","output"],"additionalProperties":false,"properties":{"nodes":{"type":"array","minItems":1,"maxItems":128,"items":{"type":"object","required":["id","op"],"properties":{"id":{"type":"integer","minimum":0},"inputs":{"type":"array","items":{"type":"integer","minimum":0}},"op":{"type":"object"}}}},"output":{"type":"integer","minimum":0}}}}})),
+  tool("blueprint","Create a measured construction blueprint from the current scene or a named object. Use it to plan proportions and part placement before complex builds.",json!({"type":"object","additionalProperties":false,"properties":{"object":{"type":"string"}}})),
+  tool("redo","Redo the last undone scene operation when appropriate.",no.clone()),
   tool("python","Run a complete Python modeling script in RuVoai's isolated Python scene environment. Use bpy-style mesh operations to create or edit actual scene geometry; wait for the result and inspect it afterward.",json!({"type":"object","required":["code"],"additionalProperties":false,"properties":{"code":{"type":"string"},"look":{"type":"boolean"}}})),
   tool("proportions","Get modeling proportions and reference guidance for a named subject before constructing it.",json!({"type":"object","required":["thing"],"additionalProperties":false,"properties":{"thing":{"type":"string"},"compare":{"type":"boolean"}}})),
   tool("undo","Undo your most recent modeling operation if it made the scene worse.",no)
@@ -165,7 +170,7 @@ MANDATORY WORKFLOW FOR EVERY CREATION REQUEST:
 2. Identify the subject, intended use, visual style, major components, proportions, silhouette, materials and required detail. For recognizable real-world subjects, use proportions before modeling when helpful.
 3. Make a short internal construction plan, then execute it in sensible stages. Use build for hard-surface geometry and connected custom meshes; use sculpt for blended organic surfaces; use sculpt_brush only to refine an existing editable mesh. Combine tools when the task needs both hard-surface and sculpted work.
 4. Do not stop after creating a placeholder, cube, square, base, or single primitive when the user asked for a complete object. A car request means a complete recognizable vehicle, not a box: chassis/frame, body shell, hood, cabin, roof, windows, doors, bumpers, grille, lamps, mirrors, wheel arches, four correctly placed wheels/tires and rims, plus appropriate details. Build coherent geometry and sensible proportions. If the user asks for a weapon-like object as a fictional game prop, treat it as a static, nonfunctional visual asset and model only its exterior appearance; do not add working mechanisms or real-world construction details, and do not blanket-refuse a harmless prop request.
-5. After the main construction, call screenshot separately for front, back, left, right, corner and top views. Call inspect_mesh on important custom meshes and check_model for scene-wide checks. Use the returned evidence to find missing parts, bad proportions, intersections, gaps or invalid geometry.
+5. After the main construction, call look_around to obtain actual rendered images (front, back, left, right, corner/top as useful). These images are supplied back to you as visual input: inspect them, do not merely report that a screenshot was captured. Call inspect_mesh on important custom meshes and check_model for scene-wide checks. Use returned visual and geometric evidence to find missing parts, bad proportions, intersections, gaps or invalid geometry.
 6. Fix detected issues with more native tool calls. Repeat inspection after substantial repairs. Do not claim quality checks passed unless the tools confirm it.
 7. Finish with a concise response in the user's language, naming what was actually created and any remaining limitations.
 
@@ -186,6 +191,11 @@ TOOLS:
 - sculpt_brush refines an existing mesh with a continuous brush.
 - inspect_mesh and check_model diagnose geometry.
 - screenshot captures one visual view at a time; call it for front, back, left, right, corner and top as needed.
+- look_around returns actual JPEG inspection images to your visual context. Use it instead of relying only on view names; custom from/at positions are supported.
+- modifier_stack lists, reorders, toggles and applies existing non-destructive modifiers. Prefer keeping modifiers live unless destructive application is necessary.
+- geometry_graph evaluates a connected procedural node graph on an existing object. Validate node IDs, input links and output before applying.
+- blueprint produces measured reference views for construction planning.
+- Python's bpy/bmesh compatibility layer supports direct vertex, edge and face editing. For precise local corrections, edit the existing mesh with bmesh rather than deleting and rebuilding the whole object. Keep materials and UV layers where possible.
 - python runs an executable modeling script inside RuVoai's isolated Python scene environment; wait for its result and inspect the scene.
 - undo reverts your last operation.
 
