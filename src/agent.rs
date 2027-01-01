@@ -52,7 +52,7 @@ pub fn run(ed: &mut Editor, tool: &str, args: &Value) -> R<Out> {
 pub fn run_tracked(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::camera::Camera>) -> R<Out> {
     // Keep recursive scripting and geometry off Android's small GL thread stack.
     // Only CPU-side Editor state is borrowed. The caller waits before drawing again.
-    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"act"|"motion"|"effect"|"lighting"|"uv"|"look_around"|"check_model"|"blueprint"|"sculpt_brush"|"inspect_mesh"|"geometry_graph"|"modifier_stack"|"select_faces") {
+    if (cfg!(target_os="android") || cfg!(test)) && matches!(tool,"script"|"build"|"sculpt"|"rig"|"texture"|"animate"|"act"|"motion"|"effect"|"lighting"|"uv"|"look_around"|"check_model"|"blueprint"|"sculpt_brush"|"inspect_mesh"|"geometry_graph"|"modifier_stack"|"select_faces"|"repair_mesh") {
         return std::thread::scope(|scope| {
             std::thread::Builder::new().name("model-worker".into()).stack_size(16 << 20)
                 .spawn_scoped(scope, || dispatch(ed,tool,args,route))
@@ -230,6 +230,23 @@ fn dispatch(ed: &mut Editor, tool: &str, args: &Value, route: &mut Vec<crate::ca
         "proportions" => Ok(Out::Text(crate::proportions::get(args["thing"].as_str().ok_or("proportions needs a thing")?)?.to_string())),
         "blueprint" => { let only = match args["object"].as_str() { Some(n) => Some(find(ed, &Some(n.into()))?), None => None }; let (t, i) = craft::blueprint(ed, only)?; Ok(Out::Pic(t, jpeg_of(&i, 1500)?)) }
         "roblox_car" => Ok(Out::Text(crate::drive::luau(&ed.scene)?)),
+        "repair_mesh" => {
+            let id = find(ed, &args["object"].as_str().map(str::to_owned))?;
+            let tolerance = args["tolerance"].as_f64().unwrap_or(0.00001) as f32;
+            if !tolerance.is_finite() || !(0.00000001..=0.01).contains(&tolerance) {
+                return Err("tolerance must be from 0.00000001 to 0.01 scene units.".into());
+            }
+            let text = ed.atomic("Repair Mesh", |ed| {
+                let obj = ed.scene.get_mut(id).ok_or("That object no longer exists.")?;
+                if obj.soft() { return Err("Choose an editable mesh object.".into()); }
+                let mesh = Arc::make_mut(&mut obj.mesh);
+                let before = mesh.diagnostics();
+                let merged = crate::csg::repair_mesh(mesh, tolerance);
+                let after = mesh.diagnostics();
+                Ok(format!("Mesh repair on {}: merged {merged} near-duplicate vertices. Boundary edges: {} -> {}; non-manifold edges: {} -> {}; degenerate faces after repair: {}. Large openings are deliberately not capped automatically.", obj.name, before.boundary_edges, after.boundary_edges, before.non_manifold_edges, after.non_manifold_edges, after.degenerate_faces))
+            })?;
+            Ok(Out::Text(text))
+        }
         "inspect_mesh" => {
             let id = find(ed, &args["object"].as_str().map(str::to_owned))?;
             let obj = ed.scene.get(id).ok_or("That object no longer exists.")?;
