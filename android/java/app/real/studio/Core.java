@@ -19,7 +19,7 @@ final class Core {
             if(!preparePythonSmoke(folder.getAbsolutePath())) return false;
             if(!runPython(folder.getAbsolutePath())) return false;
             String output=new String(java.nio.file.Files.readAllBytes(new java.io.File(folder,"out").toPath()),java.nio.charset.StandardCharsets.UTF_8);
-            return output.contains("\\\"said\\\":\\\"hi");
+            return output.contains("\"said\":\"hi");
         } catch(Exception e) { android.util.Log.e("RuVoaiPythonSmoke","Smoke test failed",e); return false; }
     }
 
