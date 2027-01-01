@@ -7,6 +7,21 @@ final class Core {
     static native void start();
     static volatile android.content.Context app;
     static native boolean interpret(String folder);
+    static native boolean preparePythonSmoke(String folder);
+
+    // CI-only launch path: prepare a real worker input and call the same Binder service as the editor.
+    static boolean pythonSmokeTest(java.io.File folder) {
+        try {
+            if (folder.exists()) {
+                java.io.File[] old=folder.listFiles();
+                if(old!=null) for(java.io.File f:old) f.delete();
+            } else if(!folder.mkdirs()) return false;
+            if(!preparePythonSmoke(folder.getAbsolutePath())) return false;
+            if(!runPython(folder.getAbsolutePath())) return false;
+            String output=new String(java.nio.file.Files.readAllBytes(new java.io.File(folder,"out").toPath()),java.nio.charset.StandardCharsets.UTF_8);
+            return output.contains("\\\"said\\\":\\\"hi");
+        } catch(Exception e) { android.util.Log.e("RuVoaiPythonSmoke","Smoke test failed",e); return false; }
+    }
 
     // Runs on the Rust client thread. Binder carries only a private path.
     static boolean runPython(String folder) {
