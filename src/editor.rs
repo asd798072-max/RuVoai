@@ -220,9 +220,31 @@ impl Editor {
         if self.modal.is_some() { return self.cancel(); }
         match self.undo.pop() { Some((n, s)) => { let c = self.snapshot(); self.redo.push((n.clone(), c)); self.restore(s); self.last = None; self.dirty = true; self.say(format!("Undid {n}")); } None => self.say("Nothing to undo") }
     }
+    /// Undo a bounded group of recent operations. One call never exceeds 50 history entries.
+    pub fn undo_many(&mut self, steps: usize) -> usize {
+        if self.modal.is_some() { self.cancel(); return 0; }
+        let mut done = 0;
+        for _ in 0..steps.clamp(1, 50) {
+            if self.undo.is_empty() { break; }
+            self.undo();
+            done += 1;
+        }
+        done
+    }
     pub fn redo(&mut self) {
         if self.modal.is_some() { return; }
         match self.redo.pop() { Some((n, s)) => { let c = self.snapshot(); self.undo.push((n.clone(), c)); self.restore(s); self.last = None; self.dirty = true; self.say(format!("Redid {n}")); } None => self.say("Nothing to redo") }
+    }
+    /// Redo a bounded group of recently undone operations.
+    pub fn redo_many(&mut self, steps: usize) -> usize {
+        if self.modal.is_some() { return 0; }
+        let mut done = 0;
+        for _ in 0..steps.clamp(1, 50) {
+            if self.redo.is_empty() { break; }
+            self.redo();
+            done += 1;
+        }
+        done
     }
 
     // ---- adjustable ops
