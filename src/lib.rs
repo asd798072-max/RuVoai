@@ -1,6 +1,6 @@
 #![recursion_limit = "512"]
 #![allow(clippy::too_many_arguments, float_literal_f32_fallback)]
-mod ai; mod rtl; mod shas; mod keyframes; mod imo; mod health; mod blocks; mod scenes; mod visitors; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
+mod rtl; mod shas; mod keyframes; mod imo; mod health; mod blocks; mod scenes; mod visitors; mod agent; mod anim; mod live; mod py; mod proportions; mod camera; mod cmds; mod csg; mod editor; mod files; mod io; mod light; mod link; mod mesh; mod modifiers; mod ops; mod panels; mod prims; mod render; mod scene; mod screens;
 pub mod asset_pipeline; pub mod mesh_analysis; pub mod geometry_nodes; pub mod production; pub mod studio; pub mod cloth; mod ribbon; mod update; mod about; mod sfx; mod skin; mod drive; mod motor; mod rig; mod clips; mod tex; mod forge; mod craft; mod media; mod video; #[rustfmt::skip] mod aac_tables; mod sculpt; #[cfg_attr(not(any(target_os = "android", target_os = "ios")), allow(dead_code))] mod soft; mod sound; mod theme; mod timeline; mod vfx; mod viewport;
 #[cfg(any(target_os = "android", target_os = "ios"))]
 mod mobile;
@@ -24,7 +24,7 @@ struct Song { file: String, title: String, artist: String }
 
 #[derive(Serialize, Deserialize, Default)]
 #[serde(default)]
-struct Settings { ai_key: String, ai_model:String, voxel:bool, songs: Vec<Song>, recent: Vec<String>, mute: bool, no_music: bool, project_volume: Option<u8>, saved_worker:String, link_host: String, link_key: String, link_on: bool, /** AIs the user approved for this link. */ link_ok: Vec<String>, /** Stop when the app leaves the screen. */ link_rest: bool }
+ songs: Vec<Song>, recent: Vec<String>, mute: bool, no_music: bool, project_volume: Option<u8>, saved_worker:String, link_host: String, link_key: String, link_on: bool, /** AIs the user approved for this link. */ link_ok: Vec<String>, /** Stop when the app leaves the screen. */ link_rest: bool }
 #[test]
 fn studio_music_settings(){
     let mut s:Settings=serde_json::from_str("{}").unwrap();
@@ -161,23 +161,6 @@ struct App {
     away: Away,
     /// The last AI turned away. It isn't asked about again for a moment.
     refused: (String, f64),
-    /// AI assistant is opened only by the in-studio button.
-    ai_open: bool,
-    ai_key: String,
-    ai_model_filter: String,
-    ai_models: Vec<ai::Model>,
-    ai_models_rx: Option<Receiver<Result<Vec<ai::Model>,String>>>,
-    ai_models_loading: bool,
-    ai_models_requested: bool,
-    ai_models_error: String,
-    ai_prompt: String,
-    ai_messages: Vec<(String,String)>,
-    ai_build_rx: Option<Receiver<BuildResult>>,
-    ai_build_revision: u64,
-    ai_answer: String,
-    ai_image: Option<PathBuf>,
-    ai_busy: bool,
-    ai_rx: Option<Receiver<Result<(ai::Reply,Editor),String>>>,
 }
 
 /// Phones get a layout made for thumbs, upright or on their side. Tablets and computers are bigger than this either way.
@@ -215,8 +198,7 @@ impl App {
     fn new(ctx: &Context, files: Vec<PathBuf>, skip: bool) -> Self {
         let logo = Self::look(ctx);
         let set = Settings::load();
-        let ai_key = set.ai_key.clone();
-        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0), ai_open: false, ai_key, ai_model_filter: String::new(), ai_models: vec![], ai_models_rx: None, ai_models_loading: false, ai_models_requested: false, ai_models_error: String::new(), ai_prompt: String::new(), ai_messages: vec![], ai_build_rx: None, ai_build_revision: 0, ai_answer: String::new(), ai_image: None, ai_busy: false, ai_rx: None };
+        let a = App { imo:Default::default(), health:Default::default(), last_build:String::new(), scenes_open:false, download:None, building:None, road: None, stage: if skip { Stage::Editor } else { Stage::Loading }, t0: -1.0, step: 0, logo, rd: None, ed: Editor::new(starter(if files.is_empty() { Start::Cube } else { Start::Empty })), view: Default::default(), cards: Default::default(), fullscreen: false, panels: Default::default(), side: true, set, jobs: vec![], search: None, keys: false, sound: Sound::new(), link: None, link_open: false, shot: None, view_rect: Rect::NOTHING, sheet: None, time: Default::default(), sun_open: false, media: Default::default(), sun_drag: false, find: String::new(), fx: None, add_at: None, presses: Default::default(), uv: false, export: None, ask: None, quit_ok: false, pending: files, music_open: false, music_err: String::new(), song: (-99.0, 0), home: false, knocks: vec![], held: Default::default(), away: Away { lost: if MOBILE { Self::lost() } else { None }, ..Default::default() }, refused: (String::new(), -99.0) };
         a.send_songs();
         a
     }
@@ -572,7 +554,6 @@ impl App {
                 return;
             }
             self.chrome(ctx, r, now);
-            self.ai_button(ctx, r);
             if self.sheet.is_none() || !phone { self.panels.last_op(ctx, &mut self.ed, r); }
         });
         if let Some(p) = self.add_at {
@@ -1317,7 +1298,6 @@ impl App {
         self.jobs.retain(|(n, r)| match r.try_recv() { Ok(x) => { done.push((n.clone(), x)); false } Err(TryRecvError::Empty) => true, Err(_) => false });
         for (n, r) in done { match r { Ok(o) => { let c = o.len(); self.ed.insert(o, &format!("Import {n}"), None); self.ed.say(format!("Imported {c} object{}", if c == 1 { "" } else { "s" })); } Err(e) => self.ed.err(format!("Couldn't import {n}. {e}")) } }
         while let Some(p) = files::take(Pick::Song) { self.add_song(&p); }
-        while let Some(p) = files::take(Pick::Image) { self.ai_image = Some(p); self.ai_open = true; }
         let full = CentralPanel::default().frame(egui::Frame::new().fill(BG));
         match self.stage {
             Stage::Loading => {
@@ -1355,7 +1335,6 @@ impl App {
             let state = self.link.as_ref().map(|l| l.state());
             self.health.update(self.set.link_on, state, false, now);
             self.link_window(ctx);
-            if self.stage == Stage::Editor { self.ai_window(ctx); }
             self.health.banner(ctx,now);
         }
         if self.stage != Stage::Loading { self.knock(ctx, now); }
@@ -1382,234 +1361,7 @@ impl App {
         }
         self.sounds(ctx, now, toasts);
     }
-    fn ai_button(&mut self, ctx: &Context, r: Rect) {
-        Area::new(Id::new("ruvoai-ai-button")).order(Order::Foreground).fixed_pos(r.right_top() + vec2(-14.0, 12.0)).pivot(Align2::RIGHT_TOP).show(ctx, |ui| {
-            if ui.add_sized([116.0, 36.0], Button::new(RichText::new("✦  AI Assistant".to_owned()).strong()).fill(HOT)).clicked() {
-                self.ai_open = true;
-            }
-        });
-    }
 
-    fn request_ai_models(&mut self, ctx: &Context) {
-        if self.ai_models_loading { return; }
-        self.ai_models_loading = true;
-        self.ai_models_error.clear();
-        let key = self.ai_key.clone();
-        let (tx, rx) = channel();
-        self.ai_models_rx = Some(rx);
-        let repaint = ctx.clone();
-        let _ = std::thread::Builder::new().name("ruvoai-model-catalog".into()).spawn(move || {
-            let _ = tx.send(ai::list_models(&key));
-            repaint.request_repaint();
-        });
-    }
-
-    fn ai_window(&mut self, ctx: &Context) {
-        if self.ai_open && !self.ai_models_requested && !self.ai_key.trim().is_empty() {
-            self.ai_models_requested = true;
-            self.request_ai_models(ctx);
-        }
-        if let Some(rx) = self.ai_models_rx.take() {
-            match rx.try_recv() {
-                Ok(Ok(models)) => { self.ai_models = models; self.ai_models_loading = false; self.ai_models_error.clear(); }
-                Ok(Err(error)) => { self.ai_models_loading = false; self.ai_models_error = error; }
-                Err(TryRecvError::Empty) => self.ai_models_rx = Some(rx),
-                Err(TryRecvError::Disconnected) => { self.ai_models_loading = false; self.ai_models_error = "انقطع تحديث قائمة النماذج.".into(); }
-            }
-        }
-        if let Some(rx) = self.ai_rx.take() {
-            match rx.try_recv() {
-                Ok(Ok((reply, mut result))) => {
-                    self.ai_busy = false;
-                    if result.dirty {
-                        if self.stage == Stage::Editor && self.ed.revision == self.ai_build_revision {
-                            let empty = self.ed.scene.objects.is_empty();
-                            result.leave_anim(); self.ed.leave_anim();
-                            self.ed.push("RuVoai AI Creation"); self.ed.set_mode(Mode::Object);
-                            self.ed.use_geometry(&mut result);
-                            self.ed.scene = result.scene; self.ed.sel = result.sel;
-                            if empty { self.ed.frame_all(); }
-                            self.ai_checkpoint();
-                            self.ai_messages.push(("assistant".into(), format!("{}\n\nتم تنفيذ أدوات RuVoai على المشهد بنجاح.", reply.text)));
-                        } else {
-                            self.ai_messages.push(("assistant".into(), "تغيّر المشروع أثناء عمل الذكاء الاصطناعي؛ لم أطبق النتيجة حتى لا أستبدل تعديلاتك.".into()));
-                        }
-                    } else { self.ai_messages.push(("assistant".into(), reply.text)); }
-                }
-                Ok(Err(error)) => { self.ai_busy = false; self.ai_messages.push(("assistant".into(), format!("تعذر إكمال الطلب: {error}"))); }
-                Err(TryRecvError::Empty) => self.ai_rx = Some(rx),
-                Err(TryRecvError::Disconnected) => { self.ai_busy = false; self.ai_messages.push(("assistant".into(), "توقف طلب الذكاء الاصطناعي بشكل غير متوقع.".into())); }
-            }
-        }
-        if let Some(rx) = self.ai_build_rx.take() {
-            match rx.try_recv() {
-                Ok(Ok((mut result, report, _))) => {
-                    if self.stage == Stage::Editor && self.ed.revision == self.ai_build_revision {
-                        if result.dirty {
-                            let empty = self.ed.scene.objects.is_empty();
-                            result.leave_anim();
-                            self.ed.leave_anim();
-                            self.ed.push("RuVoai AI Creation");
-                            self.ed.set_mode(Mode::Object);
-                            self.ed.use_geometry(&mut result);
-                            self.ed.scene = result.scene;
-                            self.ed.sel = result.sel;
-                            if empty { self.ed.frame_all(); }
-                            self.ai_checkpoint();
-                            self.ai_messages.push(("assistant".into(), format!("تم الإنشاء داخل المشهد بنجاح.\n{report}")));
-                        } else {
-                            self.ai_messages.push(("assistant".into(), format!("لم ينتج الإنشاء أي تغييرات. {report}")));
-                        }
-                    } else {
-                        self.ai_messages.push(("assistant".into(), "تغيّر المشروع أثناء الإنشاء؛ لم أطبق النتيجة حتى لا أستبدل تعديلاتك.".into()));
-                    }
-                    self.ai_busy = false;
-                }
-                Ok(Err(error)) => { self.ai_messages.push(("assistant".into(), format!("فشل الإنشاء ولم تتغير scene: {error}"))); self.ai_busy = false; }
-                Err(TryRecvError::Empty) => self.ai_build_rx = Some(rx),
-                Err(TryRecvError::Disconnected) => { self.ai_messages.push(("assistant".into(), "توقفت عملية الإنشاء قبل اكتمالها.".into())); self.ai_busy = false; }
-            }
-        }
-        if !self.ai_open { return; }
-        let screen = ctx.screen_rect();
-        let phone = is_phone(ctx);
-        let width = if phone { (screen.width() - 18.0).clamp(280.0, 440.0) } else { 520.0_f32.min(screen.width() - 32.0) };
-        let height = if phone { (screen.height() - 18.0).max(260.0) } else { 650.0_f32.min(screen.height() - 32.0) };
-        let mut open = self.ai_open;
-        let mut send = false;
-        let mut choose_image = false;
-        let mut remove_image = false;
-        let mut save_key = false;
-        let mut refresh_models = false;
-        egui::Window::new(RichText::new("✦  RuVoai AI").font(bold(if phone {15.0} else {17.0})))
-            .id(Id::new("ruvoai-ai-chat-window"))
-            .collapsible(false).resizable(!phone).fixed_size(vec2(width, height))
-            .anchor(Align2::CENTER_CENTER, Vec2::ZERO).open(&mut open)
-            .show(ctx, |ui| {
-                ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("RUVOAI INTELLIGENCE").color(HOT).strong().small());
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        if ui.small_button("إعدادات المفتاح").clicked() { save_key = true; }
-                    });
-                });
-                ui.horizontal(|ui| {
-                    ui.add(TextEdit::singleline(&mut self.ai_key).password(true).hint_text("OpenRouter API key").desired_width(ui.available_width() - 54.0));
-                    if ui.small_button("حفظ").clicked() { save_key = true; }
-                });
-                if save_key {
-                    self.set.ai_key = self.ai_key.clone();
-                    self.set.save();
-                }
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new("النموذج").strong());
-                    if ui.add_enabled(!self.ai_models_loading && !self.ai_key.trim().is_empty(), egui::Button::new(if self.ai_models_loading { "جارٍ التحديث…" } else { "تحديث القائمة" })).clicked() { refresh_models = true; }
-                });
-                ui.add(TextEdit::singleline(&mut self.ai_model_filter).hint_text("ابحث عن نموذج بالاسم أو المعرّف").desired_width(ui.available_width()));
-                let selected_name = self.ai_models.iter().find(|m|m.id==self.set.ai_model).map(|m|m.name.as_str()).unwrap_or(&self.set.ai_model);
-                ComboBox::from_id_salt("ruvoai-model-picker").selected_text(if self.set.ai_model.trim().is_empty() { ai::DEFAULT_MODEL } else { selected_name }).width(ui.available_width()).show_ui(ui, |ui| {
-                    ScrollArea::vertical().max_height(190.0).show(ui, |ui| {
-                        let query = self.ai_model_filter.to_lowercase();
-                        for model in self.ai_models.iter().filter(|m| query.is_empty() || m.id.to_lowercase().contains(&query) || m.name.to_lowercase().contains(&query)).take(if query.is_empty(){80}else{250}) {
-                            let label = format!("{}  ·  {}  ·  {}  ·  {}", model.name, if model.free {"مجاني"} else {"مدفوع"}, if model.vision {"يدعم الصور"} else {"نص فقط"}, model.id);
-                            if ui.selectable_label(self.set.ai_model==model.id, label).clicked() {
-                                self.set.ai_model = model.id.clone();
-                                self.set.save();
-                            }
-                        }
-                    });
-                });
-                if self.ai_models_loading { ui.small("يتم تحميل كتالوج النماذج المتوافقة مع استدعاء الأدوات…"); }
-                if !self.ai_models_error.is_empty() { ui.colored_label(RED, &self.ai_models_error); }
-                ui.small(format!("{} نموذج متاح في القائمة. النماذج المدفوعة قد تستهلك رصيد OpenRouter.", self.ai_models.len()));
-                ui.separator();
-                let history_height = (ui.available_height() - if self.ai_image.is_some() { 116.0 } else { 88.0 }).max(90.0);
-                ScrollArea::vertical().id_salt("ruvoai-ai-history").auto_shrink([false,false]).stick_to_bottom(true).max_height(history_height).show(ui, |ui| {
-                    if self.ai_messages.is_empty() {
-                        ui.vertical_centered(|ui| {
-                            ui.add_space(18.0);
-                            ui.label(RichText::new(rtl::shape_for_display("ماذا تريد أن تصنع اليوم؟")).font(bold(17.0)));
-                            ui.label(RichText::new(rtl::shape_for_display("اطلب إنشاء مجسم أو ارفع صورة مرجعية.")).color(DIM));
-                            ui.add_space(14.0);
-                        });
-                    }
-                    for (role, message) in &self.ai_messages {
-                        let user = role == "user";
-                        let is_error = !user && [
-                            "تعذر", "فشل", "خطأ", "توقف", "توقفت", "لم ينتج",
-                            "Tool error:", "OpenRouter rejected", "Python stopped",
-                            "Model processing stopped", "Error:", "error:", "failed",
-                            "Could not", "couldn't"
-                        ].iter().any(|marker| message.contains(marker));
-                        egui::Frame::group(ui.style())
-                            .fill(if user { Color32::from_rgb(12, 47, 69) } else { RAISED })
-                            .stroke(Stroke::new(1.0, if user { PICK } else { LINE }))
-                            .inner_margin(Margin::same(9))
-                            .corner_radius(CornerRadius::same(9))
-                            .show(ui, |ui| {
-                                ui.label(RichText::new(if user { "أنت" } else { "RuVoai AI" }).strong().color(if user { HOT } else { GREEN }));
-                                ui.add(Label::new(rtl::shape_for_display(message)).wrap());
-                                if is_error && ui.small_button("نسخ الخطأ").clicked() {
-                                    ctx.copy_text(message.clone());
-                                }
-                            });
-                        ui.add_space(5.0);
-                    }
-                    if self.ai_busy { ui.horizontal(|ui| { ui.spinner(); ui.label("RuVoai AI يعمل على طلبك…"); }); }
-                });
-                if let Some(path) = &self.ai_image {
-                    ui.horizontal(|ui| {
-                        ui.label(format!("الصورة: {}", path.file_name().and_then(|n|n.to_str()).unwrap_or("image")));
-                        if ui.small_button("إزالة").clicked() { remove_image = true; }
-                    });
-                }
-                ui.separator();
-                ui.horizontal(|ui| {
-                    if ui.button("＋ صورة").clicked() { choose_image = true; }
-                    ui.add(TextEdit::multiline(&mut self.ai_prompt)
-                        .desired_rows(if phone { 2 } else { 3 })
-                        .hint_text("اكتب طلبك… مثال: اصنع سيارة رياضية")
-                        .desired_width(ui.available_width() - 66.0));
-                    if ui.add_enabled(!self.ai_busy && !self.ai_key.trim().is_empty() && (!self.ai_prompt.trim().is_empty() || self.ai_image.is_some()),
-                        Button::new(RichText::new("إرسال").strong()).fill(HOT)).clicked() { send = true; }
-                });
-                ui.label(RichText::new("يمكنك طلب الإنشاء مباشرة؛ ستُضاف النتيجة إلى المشهد الحالي.").color(DIM).small());
-            });
-        self.ai_open = open;
-        if refresh_models {
-            self.ai_models_requested = true;
-            self.request_ai_models(ctx);
-        }
-        if remove_image { self.ai_image = None; }
-        if choose_image { files::pick(Pick::Image); }
-        if send {
-            let prompt = std::mem::take(&mut self.ai_prompt);
-            let key = self.ai_key.clone();
-            let model = if self.set.ai_model.trim().is_empty() { ai::DEFAULT_MODEL.to_owned() } else { self.set.ai_model.clone() };
-            self.set.ai_key = key.clone();
-            self.set.save();
-            let image = self.ai_image.clone();
-            self.ai_messages.push(("user".into(), prompt.clone()));
-            let history: Vec<(String,String)> = self.ai_messages.iter().map(|(r,t)|(r.clone(),t.clone())).collect();
-            let mut copy = self.ed.build_copy(false);
-            self.ai_build_revision = self.ed.revision;
-            let voxel = self.set.voxel;
-            let (tx, rx) = channel();
-            self.ai_busy = true;
-            let worker = std::thread::Builder::new().name("ruvoai-ai-agent".into()).stack_size(16 << 20).spawn(move || {
-                let result = ai::chat(&key, &model, &history, image.as_deref(), &mut copy, voxel).map(|reply| (reply, copy));
-                let _ = tx.send(result);
-            });
-            match worker {
-                Ok(_) => self.ai_rx = Some(rx),
-                Err(error) => {
-                    self.ai_busy = false;
-                    self.ai_rx = None;
-                    self.ai_messages.push(("assistant".into(), format!("تعذر تشغيل عامل الذكاء الاصطناعي: {error}")));
-                }
-            }
-        }
-    }
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
