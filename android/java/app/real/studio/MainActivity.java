@@ -43,6 +43,12 @@ public final class MainActivity extends Activity {
         setContentView(screen);
         screen.requestFocus();
         screen.post(this::immerse);
+        if (getIntent().getBooleanExtra("ruvoai_python_smoke", false)) {
+            new Thread(() -> {
+                boolean ok=Core.pythonSmokeTest(new File(getCacheDir(), "python-smoke"));
+                android.util.Log.i("RuVoaiPythonSmoke", ok ? "PYTHON_ANDROID_SMOKE_PASS" : "PYTHON_ANDROID_SMOKE_FAIL");
+            }, "python-smoke-launch").start();
+        }
     }
     // Save only OS diagnostics, locally, for the user's Copy problem report button.
     @android.annotation.TargetApi(30)
