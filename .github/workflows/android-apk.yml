@@ -16,6 +16,7 @@ jobs:
   build-android:
     name: Build Android APK (arm64)
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -105,5 +106,6 @@ jobs:
               sleep 2
             done
             adb logcat -d -s RuVoaiPythonSmoke:I RuVoaiPythonSmoke:E
+            adb logcat -d -t 500 | grep -E "AndroidRuntime|DEBUG|libc|RuVoaiPythonSmoke|ActivityManager" || true
             echo "FAIL: timed out waiting for Android Python smoke test"
             exit 1
