@@ -12,10 +12,16 @@ public final class PythonService extends Service {
             in.enforceInterface("app.real.studio.Python");
             if(Binder.getCallingUid()!=android.os.Process.myUid()) throw new SecurityException();
             String folder=in.readString();
-            Runnable timeout=()->android.os.Process.killProcess(android.os.Process.myPid());
+            boolean smoke=folder!=null && folder.contains("python-smoke");
+            if(smoke) android.util.Log.i("RuVoaiPythonSmoke","SERVICE_WORKER_BEGIN");
+            Runnable timeout=()->{
+                if(smoke) android.util.Log.e("RuVoaiPythonSmoke","SERVICE_WORKER_TIMEOUT");
+                android.os.Process.killProcess(android.os.Process.myPid());
+            };
             clock.postDelayed(timeout,85000);
             try {
                 boolean ok=Core.interpret(folder);
+                if(smoke) android.util.Log.i("RuVoaiPythonSmoke",ok ? "SERVICE_WORKER_PASS" : "SERVICE_WORKER_FAIL");
                 out.writeNoException();
                 out.writeInt(ok?1:0);
                 return true;
