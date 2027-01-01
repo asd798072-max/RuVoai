@@ -36,8 +36,10 @@ final class Core {
         finally { smokeActive=false; }
     }
     private static String readSmokeFile(java.io.File file) {
-        try { return java.nio.file.Files.readString(file.toPath(),java.nio.charset.StandardCharsets.UTF_8).replaceAll("[\\r\\n]+"," ").substring(0,Math.min(180,java.nio.file.Files.readString(file.toPath(),java.nio.charset.StandardCharsets.UTF_8).length())); }
-        catch(Exception ignored) { return "unavailable"; }
+        try {
+            String value=java.nio.file.Files.readString(file.toPath(),java.nio.charset.StandardCharsets.UTF_8).replaceAll("[\\r\\n]+"," ");
+            return value.substring(0,Math.min(180,value.length()));
+        } catch(Exception ignored) { return "unavailable"; }
     }
 
     // Runs on the Rust client thread. Binder carries only a private path.
