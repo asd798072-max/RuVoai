@@ -203,6 +203,24 @@ fn through(p: &[Pt], n: DVec3, a: DVec3, b: DVec3, eps: f64) -> bool {
     (t1 - t0) * a.distance(b) > eps
 }
 
+
+/// Conservative repair for Boolean seams: weld only within the caller's tiny tolerance,
+/// split T-junctions on open edges, and seal only hairline cracks. It does not cap
+/// intentional openings or invent large missing surfaces.
+pub fn repair_mesh(m: &mut Mesh, tolerance: f32) -> usize {
+    if m.pos.is_empty() || m.faces.is_empty() { return 0; }
+    let size = (m.bounds().1 - m.bounds().0).length().max(1.0);
+    let tol = if tolerance.is_finite() { tolerance.clamp(size * 1.0e-8, size * 1.0e-3) } else { size * 4.0e-7 };
+    let merged = m.weld(tol, None);
+    heal(m);
+    if whole(m) {
+        let thin = size * 2.0e-4;
+        for i in 0..12 { seal(m, thin); if !unsliver(m, thin, (i < 8) as i32) { break; } }
+    }
+    m.compact(&|_| false);
+    merged
+}
+
 pub fn boolean(a: &Mesh, b: &Mesh, op: BoolOp) -> Mesh {
     #[cfg(test)] if let Ok(p) = std::env::var("DUMPS") { if !std::path::Path::new(&p).exists() { std::fs::write(p, serde_json::to_vec(&(a, b, op)).unwrap()).unwrap(); } }
     if a.faces.is_empty() || b.faces.is_empty() { return match op { BoolOp::Difference => a.clone(), BoolOp::Union => { let mut m = a.clone(); m.append(b, 0); m } BoolOp::Intersect => Mesh::default() }; }
@@ -250,6 +268,8 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: BoolOp) -> Mesh {
     if whole(a) && whole(b) {
         let thin = size as f32 * 2e-4;
         for i in 0..12 { seal(&mut m, thin); if !unsliver(&mut m, thin, (i < 8) as i32) { break; } }
+        // A second conservative weld/heal pass catches T-junctions left by chained cuts.
+        repair_mesh(&mut m, eps as f32 * 2.0);
     }
     if few {
         let l: Vec<u32> = m.faces.iter().map(|f| from[f.mat as usize]).collect();
