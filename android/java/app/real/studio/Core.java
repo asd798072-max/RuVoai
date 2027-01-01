@@ -8,19 +8,36 @@ final class Core {
     static volatile android.content.Context app;
     static native boolean interpret(String folder);
     static native boolean preparePythonSmoke(String folder);
+    private static volatile boolean smokeActive;
+    private static void smokeLog(String message) { if(smokeActive) android.util.Log.i("RuVoaiPythonSmoke",message); }
 
     // CI-only launch path: prepare a real worker input and call the same Binder service as the editor.
     static boolean pythonSmokeTest(java.io.File folder) {
+        smokeActive=true;
         try {
+            smokeLog("PREPARE_START");
             if (folder.exists()) {
                 java.io.File[] old=folder.listFiles();
-                if(old!=null) for(java.io.File f:old) f.delete();
-            } else if(!folder.mkdirs()) return false;
-            if(!preparePythonSmoke(folder.getAbsolutePath())) return false;
-            if(!runPython(folder.getAbsolutePath())) return false;
+                if(old!=null) for(java.io.File f:old) if(!f.delete()) smokeLog("OLD_FILE_DELETE_FAILED");
+            } else if(!folder.mkdirs()) { smokeLog("PREPARE_DIRECTORY_FAILED"); return false; }
+            if(!preparePythonSmoke(folder.getAbsolutePath())) { smokeLog("PREPARE_INPUT_FAILED"); return false; }
+            smokeLog("INPUT_READY");
+            if(!runPython(folder.getAbsolutePath())) {
+                String phase=readSmokeFile(new java.io.File(folder,"phase"));
+                String panic=readSmokeFile(new java.io.File(folder,"panic"));
+                smokeLog("WORKER_FAILED phase="+phase+" panic="+panic);
+                return false;
+            }
             String output=new String(java.nio.file.Files.readAllBytes(new java.io.File(folder,"out").toPath()),java.nio.charset.StandardCharsets.UTF_8);
-            return output.contains("\"said\":\"hi");
+            boolean ok=output.contains("\"said\":\"hi 9.0") && output.contains("\"name\":\"Cube\"");
+            smokeLog(ok ? "OUTPUT_CONTRACT_PASS" : "OUTPUT_CONTRACT_FAIL");
+            return ok;
         } catch(Exception e) { android.util.Log.e("RuVoaiPythonSmoke","Smoke test failed",e); return false; }
+        finally { smokeActive=false; }
+    }
+    private static String readSmokeFile(java.io.File file) {
+        try { return java.nio.file.Files.readString(file.toPath(),java.nio.charset.StandardCharsets.UTF_8).replaceAll("[\\r\\n]+"," ").substring(0,Math.min(180,java.nio.file.Files.readString(file.toPath(),java.nio.charset.StandardCharsets.UTF_8).length())); }
+        catch(Exception ignored) { return "unavailable"; }
     }
 
     // Runs on the Rust client thread. Binder carries only a private path.
@@ -29,24 +46,28 @@ final class Core {
         if(context==null) return false;
         java.util.concurrent.ArrayBlockingQueue<android.os.IBinder> ready=new java.util.concurrent.ArrayBlockingQueue<>(1);
         android.content.ServiceConnection connection=new android.content.ServiceConnection(){
-            public void onServiceConnected(android.content.ComponentName n,android.os.IBinder b){ ready.offer(b); }
-            public void onServiceDisconnected(android.content.ComponentName n){}
+            public void onServiceConnected(android.content.ComponentName n,android.os.IBinder b){ smokeLog("SERVICE_CONNECTED"); ready.offer(b); }
+            public void onServiceDisconnected(android.content.ComponentName n){ smokeLog("SERVICE_DISCONNECTED"); }
         };
         boolean bound=false;
         try {
             bound=context.bindService(new android.content.Intent(context,PythonService.class),connection,android.content.Context.BIND_AUTO_CREATE);
-            if(!bound) return false;
+            if(!bound) { smokeLog("SERVICE_BIND_FAILED"); return false; }
+            smokeLog("SERVICE_BIND_REQUESTED");
             android.os.IBinder remote=ready.poll(12,java.util.concurrent.TimeUnit.SECONDS);
-            if(remote==null) return false;
+            if(remote==null) { smokeLog("SERVICE_CONNECT_TIMEOUT"); return false; }
             android.os.Parcel in=android.os.Parcel.obtain(), out=android.os.Parcel.obtain();
             try {
                 in.writeInterfaceToken("app.real.studio.Python");
                 in.writeString(folder);
-                if(!remote.transact(android.os.IBinder.FIRST_CALL_TRANSACTION,in,out,0)) return false;
+                smokeLog("BINDER_TRANSACTION_START");
+                if(!remote.transact(android.os.IBinder.FIRST_CALL_TRANSACTION,in,out,0)) { smokeLog("BINDER_TRANSACTION_REJECTED"); return false; }
                 out.readException();
-                return out.readInt()==1;
+                boolean ok=out.readInt()==1;
+                smokeLog(ok ? "BINDER_TRANSACTION_PASS" : "BINDER_TRANSACTION_FAIL");
+                return ok;
             } finally {in.recycle(); out.recycle();}
-        } catch(Exception stopped) {return false;}
+        } catch(Exception stopped) { smokeLog("BINDER_EXCEPTION "+stopped.getClass().getSimpleName()); return false; }
         finally { if(bound) context.unbindService(connection); }
     }
     static native void resize(float w, float h, float scale, float left, float top, float right, float bottom);
