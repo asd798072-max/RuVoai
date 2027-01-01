@@ -77,3 +77,33 @@ jobs:
           path: target/ruvoai.apk
           if-no-files-found: error
           retention-days: 14
+      - name: Build x86_64 APK for Android Emulator
+        run: ABIS=x86_64 bash android/build.sh
+      - name: Run Python 96 MiB worker smoke test in Android Emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
+          script: |
+            set -euo pipefail
+            adb install -r target/ruvoai.apk
+            adb logcat -c
+            adb shell am start -W -n com.ruvoai.studio/app.real.studio.MainActivity --ez ruvoai_python_smoke true
+            for i in $(seq 1 90); do
+              if adb logcat -d -s RuVoaiPythonSmoke:I | grep -q PYTHON_ANDROID_SMOKE_PASS; then
+                echo "PASS: Android :python service -> Rust 96 MiB worker -> RustPython print('hi')"
+                exit 0
+              fi
+              if adb logcat -d -s RuVoaiPythonSmoke:I | grep -q PYTHON_ANDROID_SMOKE_FAIL; then
+                adb logcat -d -s RuVoaiPythonSmoke:E
+                echo "FAIL: Android Python smoke test reported failure"
+                exit 1
+              fi
+              sleep 2
+            done
+            adb logcat -d -s RuVoaiPythonSmoke:I RuVoaiPythonSmoke:E
+            echo "FAIL: timed out waiting for Android Python smoke test"
+            exit 1
