@@ -219,7 +219,8 @@ mod android {
             let dir=std::path::PathBuf::from(path);
             std::fs::create_dir_all(&dir).ok()?;
             let file=std::fs::File::create(dir.join("in")).ok()?;
-            serde_json::to_writer(file,&("print('hi')",crate::scene::Scene::default())).ok()?;
+            let script="import bpy, math\\nbpy.ops.mesh.primitive_cube_add(location=(2, 0, 0))\\nprint('hi', math.sqrt(81))";
+            serde_json::to_writer(file,&(script,crate::scene::Scene::default())).ok()?;
             Some(())
         }).ok().flatten().is_some() as u8
     }
