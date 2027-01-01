@@ -3,11 +3,45 @@ use base64::Engine;
 use serde_json::{json,Value};
 use std::path::Path;
 const ENDPOINT:&str="https://openrouter.ai/api/v1/chat/completions";
-const MODEL:&str="nvidia/nemotron-3.5-super-vl:free";
+pub const DEFAULT_MODEL:&str="nvidia/nemotron-3.5-super-vl:free";
 const MAX_IMAGE_BYTES:u64=8*1024*1024;
 pub struct Reply{pub text:String}
+#[derive(Clone)]
+pub struct Model { pub id:String, pub name:String, pub free:bool, pub vision:bool }
 
-pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut crate::editor::Editor,voxel:bool)->Result<Reply,String>{
+/// Load the live OpenRouter catalog, restricted to chat-completion models that support tool calls.
+pub fn list_models(key:&str)->Result<Vec<Model>,String>{
+ if key.trim().is_empty(){return Err("أدخل مفتاح OpenRouter ثم حدّث قائمة النماذج.".into());}
+ let mut all=Vec::new();
+ let mut offset=0usize;
+ loop{
+  let url=format!("https://openrouter.ai/api/v1/models?limit=1000&offset={offset}&sort=most-popular&supported_parameters=tools&endpoints=%2Fapi%2Fv1%2Fchat%2Fcompletions");
+  let response=ureq::get(&url).set("Authorization",&format!("Bearer {}",key.trim())).call()
+   .map_err(|e|format!("تعذر جلب كتالوج OpenRouter: {e}"))?;
+  let raw=response.into_string().map_err(|e|format!("تعذر قراءة كتالوج النماذج: {e}"))?;
+  let value:Value=serde_json::from_str(&raw).map_err(|e|format!("كتالوج النماذج غير صالح: {e}"))?;
+  let data=value.get("data").and_then(Value::as_array).ok_or("OpenRouter لم يرجع قائمة نماذج صالحة.")?;
+  let count=data.len();
+  for item in data{
+   let Some(id)=item.get("id").and_then(Value::as_str) else{continue};
+   let name=item.get("name").and_then(Value::as_str).unwrap_or(id);
+   let price=|v:Option<&Value>|v.and_then(Value::as_str).and_then(|s|s.parse::<f64>().ok()).or_else(||v.and_then(Value::as_f64)).unwrap_or(0.0);
+   let prompt=price(item.pointer("/pricing/prompt"));
+   let completion=price(item.pointer("/pricing/completion"));
+   let vision=item.pointer("/architecture/input_modalities").and_then(Value::as_array).is_some_and(|a|a.iter().any(|v|v.as_str()==Some("image")));
+   all.push(Model{id:id.to_owned(),name:name.to_owned(),free:prompt==0.0&&completion==0.0,vision});
+  }
+  offset+=count;
+  let total=value.get("total_count").and_then(Value::as_u64).unwrap_or(offset as u64) as usize;
+  if count==0||offset>=total||count<1000{break;}
+ }
+ all.sort_by(|a,b|a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+ all.dedup_by(|a,b|a.id==b.id);
+ if all.is_empty(){return Err("لم يعثر OpenRouter على نماذج تدعم استدعاء الأدوات عبر Chat Completions.".into());}
+ Ok(all)
+}
+
+pub fn chat(key:&str,model:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut crate::editor::Editor,voxel:bool)->Result<Reply,String>{
  let latest=history.last().map(|x|x.1.as_str()).unwrap_or("");
  if key.trim().is_empty(){return Err("أدخل مفتاح OpenRouter أولاً.".into());}
  if latest.trim().is_empty()&&image.is_none(){return Err("اكتب طلباً أو أرفق صورة.".into());}
@@ -27,7 +61,7 @@ pub fn chat(key:&str,history:&[(String,String)],image:Option<&Path>,editor:&mut 
  let tools=native_tools();let mut calls=0usize;let mut transient_retries=0usize;let mut tool_notes:Vec<String>=Vec::new();
  for round in 0..12{
   let tool_choice=if round==0&&requests_scene_change(latest){"required"}else{"auto"};
-  let body=json!({"model":MODEL,"messages":messages,"tools":tools,"tool_choice":tool_choice,"parallel_tool_calls":false,"max_tokens":5000,"temperature":0.15});
+  let body=json!({"model":if model.trim().is_empty(){DEFAULT_MODEL}else{model.trim()},"messages":messages,"tools":tools,"tool_choice":tool_choice,"parallel_tool_calls":false,"max_tokens":5000,"temperature":0.15});
   let response=match ureq::post(ENDPOINT).set("Authorization",&format!("Bearer {}",key.trim())).set("Content-Type","application/json").set("HTTP-Referer","https://github.com/asd798072-max/RuVoai").set("X-Title","RuVoai").send_string(&body.to_string()){
    Ok(r)=>r,Err(ureq::Error::Status(status,r))=>{let b=r.into_string().unwrap_or_default();if matches!(status,429|502|503)&&transient_retries<2{transient_retries+=1;std::thread::sleep(std::time::Duration::from_millis(700*transient_retries as u64));continue;}let v:Value=serde_json::from_str(&b).unwrap_or(Value::Null);let d=v.pointer("/error/message").and_then(Value::as_str).unwrap_or(b.trim());return Err(format!("OpenRouter rejected the request (HTTP {status}): {}",d.chars().take(400).collect::<String>()));},
    Err(ureq::Error::Transport(e))=>{
