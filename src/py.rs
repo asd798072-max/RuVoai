@@ -330,18 +330,39 @@ pub fn hull(p: &[Vec3]) -> Option<Vec<[usize; 3]>> {
 type Ask = (String, Scene, mpsc::Sender<R<Made>>);
 /// Runs a script on a thread of its own and answers when it is done.
 pub fn run(code: String, scene: Scene) -> mpsc::Receiver<R<Made>> {
-    static DOOR: OnceLock<Mutex<mpsc::Sender<Ask>>> = OnceLock::new();
+    // Keep the receiver alive for the app lifetime, but report startup/send
+    // failures to this job instead of panicking on the editor's calling thread.
+    static DOOR: OnceLock<Result<Mutex<mpsc::Sender<Ask>>, String>> = OnceLock::new();
     let (tx, rx) = mpsc::channel();
     let door = DOOR.get_or_init(|| {
         let (a, b) = mpsc::channel::<Ask>();
-        std::thread::Builder::new().name("python-client".into()).stack_size(if cfg!(target_os="android"){12 << 20}else{96 << 20}).spawn(move || for (code, scene, tx) in b {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&code, scene))).unwrap_or_else(|_| Err("The script broke something inside RuVoai. Nothing was changed. Try doing it another way.".into()));
-            DESK.take(); // Release retained geometry even after an interpreter panic.
-            let _ = tx.send(r);
-        }).expect("no thread for Python");
-        Mutex::new(a)
+        let worker = std::thread::Builder::new()
+            .name("python-client".into())
+            // This thread also receives, converts and adopts large scene results.
+            // Give Android a little more headroom without duplicating Python's 96 MiB stack.
+            .stack_size(if cfg!(target_os="android") { 16 << 20 } else { 96 << 20 })
+            .spawn(move || {
+                for (code, scene, reply) in b {
+                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| work(&code, scene)))
+                        .unwrap_or_else(|_| Err("The script broke something inside RuVoai. Nothing was changed. Try doing it another way.".into()));
+                    DESK.take(); // Release retained geometry even after an interpreter panic.
+                    let _ = reply.send(result);
+                }
+            });
+        match worker {
+            Ok(_) => Ok(Mutex::new(a)),
+            Err(e) => Err(format!("Could not start the Python receiver thread: {e}")),
+        }
     });
-    let _ = door.lock().unwrap_or_else(|e| e.into_inner()).send((code, scene, tx));
+    match door {
+        Ok(sender) => {
+            if let Err(e) = sender.lock().unwrap_or_else(|e| e.into_inner()).send((code, scene, tx)) {
+                let (_, _, reply) = e.0;
+                let _ = reply.send(Err("The Python receiver thread is no longer available. Restart RuVoai and try again.".into()));
+            }
+        }
+        Err(error) => { let _ = tx.send(Err(error.clone())); }
+    }
     rx
 }
 // Only plain values and generated meshes cross the process boundary. Object
