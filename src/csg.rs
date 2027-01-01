@@ -235,7 +235,14 @@ pub fn boolean(a: &Mesh, b: &Mesh, op: BoolOp) -> Mesh {
         if i == 0 { for (e, w) in &s.crease { let k = ek(point(&mut m, s.pos[e[0] as usize]), point(&mut m, s.pos[e[1] as usize])); if k[0] != k[1] { m.crease.push((k, *w)); } } }
     }
     // Faces that shrink to nothing disappear while welding, so their place is kept with them.
-    let mats: Vec<u16> = from.iter().map(|f| *f as usize).map(|f| if f < a.faces.len() { a.faces[f].mat } else { b.faces[f - a.faces.len()].mat }).collect();
+    // Difference cut faces belong to the body: inherit its base material rather than
+    // interpreting the cutter's material index in the body's material table.
+    let mats: Vec<u16> = from.iter().map(|f| {
+        let f = *f as usize;
+        if f < a.faces.len() { a.faces[f].mat }
+        else if op == BoolOp::Difference { 0 }
+        else { b.faces[f - a.faces.len()].mat }
+    }).collect();
     let few = from.len() < 65000;
     if few { m.faces.iter_mut().enumerate().for_each(|(i, f)| f.mat = i as u16); }
     m.weld(eps as f32 * 6.0, None);
@@ -380,6 +387,17 @@ mod t {
     use super::*;
     use crate::prims::*;
     use glam::Vec3;
+    #[test]
+    fn difference_cut_faces_use_body_base_material() {
+        let mut a = build(Prim::Cube, &Prim::Cube.defaults());
+        let mut b = build(Prim::Cube, &Prim::Cube.defaults());
+        for f in &mut a.faces { f.mat = 0; }
+        for f in &mut b.faces { f.mat = 7; }
+        b.pos.iter_mut().for_each(|p| *p += Vec3::new(0.75, 0.0, 0.0));
+        let cut = boolean(&a, &b, BoolOp::Difference);
+        assert!(cut.faces.iter().all(|f| f.mat == 0), "cut faces must use the body's base material");
+        assert!(cut.is_closed());
+    }
     #[test]
     fn boolean_volumes() {
         let a = build(Prim::Cube, &Prim::Cube.defaults());

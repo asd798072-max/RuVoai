@@ -955,6 +955,61 @@ pub(crate) fn buffer_geometry(bytes: &[u8], name: &str) -> Res<Vec<Object>> {
     Ok(vec![Object::new(name,m)])
 }
 
+/// Import a downloaded asset archive without asking the user to extract it manually.
+fn imp_zip(path: &Path) -> Res<Vec<Object>> {
+    use std::io::Write;
+    let file = std::fs::File::open(path).map_err(es)?;
+    let mut archive = zip::ZipArchive::new(file).map_err(|e| format!("This ZIP archive could not be opened: {e}"))?;
+    if archive.len() == 0 || archive.len() > 4096 {
+        return Err("The ZIP archive is empty or contains too many files (limit: 4096).".into());
+    }
+    let root = std::env::temp_dir().join(format!("ruvoai-import-{}-{}", std::process::id(), new_id()));
+    std::fs::create_dir_all(&root).map_err(es)?;
+    let result = (|| -> Res<Vec<Object>> {
+        let mut total = 0u64;
+        for i in 0..archive.len() {
+            let mut entry = archive.by_index(i).map_err(|e| format!("Could not read ZIP entry {i}: {e}"))?;
+            let Some(relative) = entry.enclosed_name().map(|p| p.to_path_buf()) else {
+                return Err("The ZIP contains an unsafe file path and was not extracted.".into());
+            };
+            if entry.is_dir() {
+                std::fs::create_dir_all(root.join(relative)).map_err(es)?;
+                continue;
+            }
+            let size = entry.size();
+            if size > 128 * 1024 * 1024 || total.saturating_add(size) > 256 * 1024 * 1024 {
+                return Err("The downloaded archive is too large to import safely on this device (maximum expanded size: 256 MB).".into());
+            }
+            total += size;
+            let target = root.join(relative);
+            if let Some(parent) = target.parent() { std::fs::create_dir_all(parent).map_err(es)?; }
+            let mut out = std::fs::File::create(&target).map_err(es)?;
+            let copied = std::io::copy(&mut entry, &mut out).map_err(es)?;
+            if copied != size { return Err(format!("The ZIP entry {} is incomplete.", target.file_name().unwrap_or_default().to_string_lossy())); }
+            out.flush().map_err(es)?;
+        }
+        let mut candidates = Vec::new();
+        let mut todo = vec![root.clone()];
+        while let Some(dir) = todo.pop() {
+            for item in std::fs::read_dir(dir).map_err(es)? {
+                let item = item.map_err(es)?;
+                let p = item.path();
+                if p.is_dir() { todo.push(p); continue; }
+                let ext = p.extension().and_then(|x| x.to_str()).unwrap_or("").to_ascii_lowercase();
+                let rank = match ext.as_str() { "glb" => 0, "gltf" => 1, "fbx" => 2, "obj" => 3, "stl" => 4, _ => continue };
+                candidates.push((rank, p));
+            }
+        }
+        candidates.sort_by(|a,b| a.0.cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let Some((_, model)) = candidates.into_iter().next() else {
+            return Err("No supported 3D model was found in this archive. Expected GLB, glTF, FBX, OBJ or STL.".into());
+        };
+        import(&model).map_err(|e| format!("The archive was extracted, but its model could not be imported: {e}"))
+    })();
+    let _ = std::fs::remove_dir_all(&root);
+    result
+}
+
 pub fn import(path: &Path) -> Res<Vec<Object>> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
     let name = path.file_stem().and_then(|s| s.to_str()).unwrap_or("Mesh").to_string();
@@ -973,7 +1028,7 @@ pub fn import(path: &Path) -> Res<Vec<Object>> {
         "real" => { let mut s = Scene::load(path)?; let map: HashMap<u64, u64> = s.objects.iter().map(|o| (o.id, new_id())).collect(); for o in &mut s.objects { o.id = map[&o.id]; o.attach=o.attach.and_then(|i|map.get(&i).copied());
             if let Some(k)=&mut o.skin {for b in &mut Arc::make_mut(k).bones{b.id=*map.get(&b.id).ok_or("Missing bone")?;}}
             for m in &mut o.mods { if let crate::modifiers::Mod::Boolean { target, .. } = &mut m.m { *target = target.and_then(|t| map.get(&t).copied()); } } } s.objects }
-        "zip" => return Err("Unzip the download first, then import the .glb, .gltf or .fbx inside".into()),
+        "zip" => return imp_zip(path),
         e => return Err(format!("RuVoai can't open .{e} files")),
     };
     if out.is_empty() { return Err("No models found in that file".into()); }
