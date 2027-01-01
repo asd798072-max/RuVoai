@@ -403,10 +403,11 @@ pub fn worker(folder:String)->bool{
             let _=std::fs::write(&marker,format!("{file} line {}",loc.line()));
         }
     }));
+    let worker_dir = dir.clone();
     let result = match std::thread::Builder::new()
         .name("python".into())
         .stack_size(16 << 20)
-        .spawn(move || exchange(&dir)) {
+        .spawn(move || exchange(&worker_dir)) {
         Ok(handle) => match handle.join() {
             Ok(Ok(())) => true,
             Ok(Err(error)) => {
