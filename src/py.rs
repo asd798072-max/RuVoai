@@ -406,7 +406,7 @@ pub fn worker(folder:String)->bool{
     let worker_dir = dir.clone();
     let result = match std::thread::Builder::new()
         .name("python".into())
-        .stack_size(16 << 20)
+        .stack_size(96 << 20)
         .spawn(move || exchange(&worker_dir)) {
         Ok(handle) => match handle.join() {
             Ok(Ok(())) => true,
