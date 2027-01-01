@@ -403,11 +403,30 @@ pub fn worker(folder:String)->bool{
             let _=std::fs::write(&marker,format!("{file} line {}",loc.line()));
         }
     }));
-    let result=// Keep the isolated Android interpreter's stack bounded. 96 MiB per worker
-    // needlessly increases memory pressure during RustPython VM construction.
-    std::thread::Builder::new().name("python".into()).stack_size(16<<20)
-        .spawn(move|| exchange(&dir))
-        .ok().and_then(|h|h.join().ok()).is_some_and(|r|r.is_ok());
+    let result = match std::thread::Builder::new()
+        .name("python".into())
+        .stack_size(16 << 20)
+        .spawn(move || exchange(&dir)) {
+        Ok(handle) => match handle.join() {
+            Ok(Ok(())) => true,
+            Ok(Err(error)) => {
+                let _ = std::fs::write(dir.join("phase"), format!("worker error: {error}"));
+                false
+            }
+            Err(_) => {
+                // A Rust panic is different from a Python exception. Preserve
+                // a useful marker even if the panic hook had no source location.
+                if !dir.join("panic").exists() {
+                    let _ = std::fs::write(dir.join("panic"), "Python worker thread panicked");
+                }
+                false
+            }
+        },
+        Err(error) => {
+            let _ = std::fs::write(dir.join("phase"), format!("worker thread spawn failed: {error}"));
+            false
+        }
+    };
     std::panic::set_hook(previous);
     result
 }
@@ -448,8 +467,20 @@ fn interpret_inner(code:&str,scene:Scene,phase:&dyn Fn(&str),commit:impl FnOnce(
     if code.len() > 400_000 { return Err("the script is too long".into()); }
     DESK.with_borrow_mut(|d| *d = Desk { scene, ..Default::default() });
     let (stop, hears) = vm::signal::user_signal_channel();
+    // Own the timeout thread and stop it as soon as execution ends. The old
+    // detached thread stayed alive for up to 60 seconds after every script.
     let (done, wait) = mpsc::channel::<()>();
-    std::thread::spawn(move || if let Err(mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_secs(LONGEST)) { let _ = stop.send(Box::new(|vm| Err(vm.new_exception_msg(vm.ctx.exceptions.keyboard_interrupt.to_owned(), format!("it ran for more than {LONGEST} seconds").into())))); });
+    let timer = std::thread::Builder::new()
+        .name("python-timeout".into())
+        .spawn(move || {
+            if let Err(mpsc::RecvTimeoutError::Timeout) = wait.recv_timeout(Duration::from_secs(LONGEST)) {
+                let _ = stop.send(Box::new(|vm| Err(vm.new_exception_msg(
+                    vm.ctx.exceptions.keyboard_interrupt.to_owned(),
+                    format!("it ran for more than {LONGEST} seconds").into(),
+                ))));
+            }
+        })
+        .map_err(|e| format!("could not start Python timeout thread: {e}"))?;
     phase("interpreter startup / VM context");
     let b = vm::Interpreter::builder(Default::default());
     phase("interpreter startup / native bindings");
@@ -476,7 +507,10 @@ fn interpret_inner(code:&str,scene:Scene,phase:&dyn Fn(&str),commit:impl FnOnce(
         run("END()", "<real end>", &base).map_err(|e| wrong(vm, e, code))?;
         Ok::<_, String>(())
     });
+    // Closing the sender wakes the timer immediately; joining guarantees
+    // no timeout thread is left behind between consecutive Python jobs.
     drop(done);
+    let _ = timer.join();
     phase("writing result");
     let mut d = DESK.take();
     let response=r.and_then(|_|{
