@@ -625,6 +625,13 @@ mod t {
         agent::python_now(e, &m, &json!({ "look": false })).map(|d| d.text)
     }
     #[test]
+    fn python_print_hi_smoke() {
+        let mut e = Editor::new(Scene::default());
+        let output = go(&mut e, "print('hi')").expect("Python VM should run a basic print script");
+        assert!(output.contains("hi"), "expected Python output to contain hi, got: {output:?}");
+    }
+
+    #[test]
     fn studio_worker_roundtrip(){
         std::thread::Builder::new().stack_size(96<<20).spawn(||{
             let dir=std::env::temp_dir().join(crate::link::new_key());
