@@ -641,6 +641,15 @@ mod t {
     }
 
     #[test]
+    fn unsupported_context_operators_report_cancelled() {
+        let mut e = Editor::new(Scene::default());
+        let output = go(&mut e, "import bpy\nprint(bpy.ops.view3d.view_all())\nprint(bpy.ops.mesh.mark_seam())")
+            .expect("unavailable context operators should return a status, not claim success");
+        assert!(output.matches("CANCELLED").count() >= 2, "expected both unavailable operators to report CANCELLED, got: {output:?}");
+        assert!(e.scene.objects.is_empty(), "unavailable operators must not mutate the scene");
+    }
+
+    #[test]
     fn studio_worker_roundtrip(){
         std::thread::Builder::new().stack_size(96<<20).spawn(||{
             let dir=std::env::temp_dir().join(crate::link::new_key());
