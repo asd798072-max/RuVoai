@@ -646,7 +646,7 @@ mod t {
         let output = go(&mut e, "import bpy\nprint(bpy.ops.view3d.view_all())\nprint(bpy.ops.mesh.mark_seam())")
             .expect("unavailable context operators should return a status, not claim success");
         assert!(output.matches("CANCELLED").count() >= 2, "expected both unavailable operators to report CANCELLED, got: {output:?}");
-        let poll = go(&mut e, "import bpy\\nprint(bpy.ops.view3d.view_all.poll())\\nprint(bpy.ops.mesh.mark_seam.poll())")
+        let poll = go(&mut e, "import bpy\nprint(bpy.ops.view3d.view_all.poll())\nprint(bpy.ops.mesh.mark_seam.poll())")
             .expect("unavailable operators should expose a false poll result");
         assert!(poll.matches("False").count() >= 2, "expected unavailable operators to fail poll(), got: {poll:?}");
         assert!(e.scene.objects.is_empty(), "unavailable operators must not mutate the scene");
