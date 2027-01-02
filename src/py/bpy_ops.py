@@ -443,9 +443,22 @@ def loop_multi_select(ring=False):
 def select_random(ratio=0.5, seed=0, action='SELECT'):
     import random; g = random.Random(seed); b = _bm(); k = _kind(); _pick(b, [x for x in (b.faces if k == 'FACE' else b.edges if k == 'EDGE' else b.verts) if g.random() < ratio])
 @_op('mesh')
-def hide(unselected=False): pass
+def hide(unselected=False):
+    b = _bm()
+    # Hide the currently selected geometry, or its complement when requested.
+    for seq in (b.verts, b.edges, b.faces):
+        for x in seq:
+            if x._sel != bool(unselected):
+                x.hide = True
+                x._sel = False
 @_op('mesh')
-def reveal(select=True): pass
+def reveal(select=True):
+    b = _bm()
+    for seq in (b.verts, b.edges, b.faces):
+        for x in seq:
+            if x.hide:
+                x.hide = False
+                x._sel = bool(select)
 def _region(l=None):
     b = _bm(); v, e, f = _sel(b); r = bmesh.ops.extrude_face_region(b, geom=f or e or v); g = r['geom']; n = [x for x in g if isinstance(x, bmesh.BMFace)] if f else [x for x in g if isinstance(x, bmesh.BMVert)]; nor = _mid([x.normal for x in f]).normalized() if f else None
     _pick(b, n); return b, nor
