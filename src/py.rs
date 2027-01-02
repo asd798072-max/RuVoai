@@ -652,7 +652,7 @@ mod t {
     #[test]
     fn unsupported_monkey_operator_reports_cancelled() {
         let mut e = Editor::new(Scene::default());
-        let output = go(&mut e, "import bpy\\nprint(bpy.ops.mesh.primitive_monkey_add())")
+        let output = go(&mut e, "import bpy\nprint(bpy.ops.mesh.primitive_monkey_add())")
             .expect("unsupported monkey operator should report CANCELLED without raising");
         assert!(output.contains("CANCELLED"), "expected unsupported monkey operator to report CANCELLED, got: {output:?}");
         assert!(e.scene.objects.is_empty(), "unsupported monkey operator must not mutate the scene");
