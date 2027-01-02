@@ -653,6 +653,24 @@ mod t {
     }
 
     #[test]
+    fn mesh_hide_and_reveal_update_hidden_selection() {
+        let mut e = Editor::new(Scene::default());
+        let output = go(&mut e, r#"import bpy
+bpy.ops.mesh.primitive_cube_add()
+bpy.ops.object.mode_set(mode='EDIT')
+bpy.ops.mesh.select_all(action='SELECT')
+bpy.ops.mesh.hide()
+b = bpy.context.active_object.data
+print(sum(v.hide for v in b._bm().verts), sum(v.select for v in b._bm().verts))
+bpy.ops.mesh.reveal(select=True)
+print(sum(v.hide for v in b._bm().verts), sum(v.select for v in b._bm().verts))"#)
+            .expect("hide and reveal should run on an edit-mode mesh");
+        assert!(output.contains("8 0"), "hide should hide and deselect all cube vertices: {output:?}");
+        assert!(output.contains("0 8"), "reveal(select=True) should unhide and select all cube vertices: {output:?}");
+        assert_eq!(e.scene.objects.len(), 1, "hide/reveal must not create or remove scene objects");
+    }
+
+    #[test]
     fn unsupported_monkey_operator_reports_cancelled() {
         let mut e = Editor::new(Scene::default());
         let output = go(&mut e, "import bpy\nprint(bpy.ops.mesh.primitive_monkey_add())")
