@@ -660,10 +660,11 @@ bpy.ops.mesh.primitive_cube_add()
 bpy.ops.object.mode_set(mode='EDIT')
 bpy.ops.mesh.select_all(action='SELECT')
 bpy.ops.mesh.hide()
-b = bpy.context.active_object.data
-print(sum(v.hide for v in b._bm().verts), sum(v.select for v in b._bm().verts))
+import bmesh
+b = bmesh.from_edit_mesh(bpy.context.active_object.data)
+print(sum(v.hide for v in b.verts), sum(v.select for v in b.verts))
 bpy.ops.mesh.reveal(select=True)
-print(sum(v.hide for v in b._bm().verts), sum(v.select for v in b._bm().verts))"#)
+print(sum(v.hide for v in b.verts), sum(v.select for v in b.verts))"#)
             .expect("hide and reveal should run on an edit-mode mesh");
         assert!(output.contains("8 0"), "hide should hide and deselect all cube vertices: {output:?}");
         assert!(output.contains("0 8"), "reveal(select=True) should unhide and select all cube vertices: {output:?}");
