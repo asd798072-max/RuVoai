@@ -76,7 +76,7 @@ def primitive_torus_add(major_segments=48, minor_segments=12, major_radius=1.0, 
             for j in range(minor_segments): q = (j + 1) % minor_segments; b.faces._make([A[j], B[j], B[q], A[q]])
     _shape('Torus', make, k)
 @_op('mesh')
-def primitive_monkey_add(**k): bmesh.ops.create_monkey(None)
+def primitive_monkey_add(**k): return _C
 @_op('object')
 def add(type='EMPTY', **k): return empty_add(**k) if type == 'EMPTY' else primitive_plane_add(**k)
 @_op('object')
